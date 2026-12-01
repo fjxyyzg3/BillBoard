@@ -247,7 +247,7 @@ Windows 直接发布 `127.0.0.1:3000 -> web:3000`，不再建立 SSH 隧道；HT
 的 Responses API。开发 `.env.local`、生产 `.env.production.local` 中配置以下私有值；示例地址和 Key 均须替换：
 
 ```dotenv
-WHEELMAKER_BASE_URL=https://chat-api.example.com/v1
+WHEELMAKER_BASE_URL=https://chat-api.example.com/api/v1
 WHEELMAKER_API_KEY=replace-with-private-hub-key
 IMPORT_AGENT_MODEL=gpt-6-luna
 IMPORT_AGENT_REASONING_EFFORT=high
@@ -255,7 +255,7 @@ BILL_ANALYSIS_AGENT_MODEL=gpt-6-astra
 BILL_ANALYSIS_AGENT_REASONING_EFFORT=high
 ```
 
-Base URL 使用 HTTPS `/v1` 地址，Agent 自动追加 `/responses`；不要填写完整的 `/v1/responses` 地址。
+填写服务发布的 HTTPS Base URL，保留路径前缀。Agent 会追加 `/responses`，例如 `/api/v1` 对应请求路径 `/api/v1/responses`。
 调用 Key 在 WheelMaker Hub 中签发、绑定 Codex 并管理，上游登录也由 Hub 负责。BillBoard 不再运行
 Codex CLI、执行设备登录或挂载专用认证卷；升级保留已有 Docker 卷数据，不再使用旧供应商选择与 DeepSeek 回退配置。
 API 地址和 Key 仅注入 Agent 容器，不写入镜像、web、OPS、浏览器或日志。内部 `IMPORT_AGENT_TOKEN`

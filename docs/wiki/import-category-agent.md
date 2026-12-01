@@ -14,7 +14,7 @@ BillBoard 服务端从有效 AppSession 派生家庭／成员，校验草稿和�
 
 智能推荐的新批次要求当前账号本人已选择 AI 处理，并通过数据库共享的全局／家庭／成员额度。关闭选择后，服务端已受理的原批次可在原时限内完成，尚未提交的后续批次按新任务拒绝；客户端旧状态不授予准入。推荐返回前复核原身份、草稿目标与租约，迟到结果不能越过失效权限。拒绝或繁忙保留已有选择，手工映射和原导入草稿继续可用。
 
-`import-agent` 是独立容器，通过内部受认证接口接收任务，统一调用 WheelMaker Hub 的 `POST /v1/responses`。BillBoard 不启动 Codex CLI，不挂载宿主机用户目录、项目或 Docker socket，不接收应用或数据库凭据，不增加公网端口。
+`import-agent` 是独立容器，通过内部受认证接口接收任务，统一向 WheelMaker Hub 的 Responses API 发送 POST 请求。BillBoard 不启动 Codex CLI，不挂载宿主机用户目录、项目或 Docker socket，不接收应用或数据库凭据，不增加公网端口。
 
 每批最多 25 个分组、每组最多 3 条商品文本、每个文本最多 200 字符。HTTP 输入上限 256 KiB，建议 JSON 上限 64 KiB。每批总预算 45 秒，应用等待最多 55 秒；迟到结果丢弃，实际公网转发超时须独立核验。单容器同时处理一个任务，忙碌时返回可重试错误。页面按批串行调用，失败保留此前已填结果。
 
@@ -22,7 +22,7 @@ BillBoard 服务端从有效 AppSession 派生家庭／成员，校验草稿和�
 
 `agent-backend` 是 web 与 Agent 的内部网络，`agent-egress` 用于请求 WheelMaker API，Agent 不加入数据库网络。web 仅配置内部 `IMPORT_AGENT_URL` 与 `IMPORT_AGENT_TOKEN`；内部 token 不传给模型供应商。`WHEELMAKER_BASE_URL` 和 `WHEELMAKER_API_KEY` 仅注入 Agent，不传给 web、OPS、浏览器或镜像构建参数；真实地址和 Key 只放在未跟踪的私有 env。
 
-分类与自然语言记账共用服务端配置：`WHEELMAKER_BASE_URL` 是私有 HTTPS `/v1` Base URL，例如 `https://chat-api.example.com/v1`；`WHEELMAKER_API_KEY` 是 Hub 签发的调用密钥。`IMPORT_AGENT_MODEL` 默认 `gpt-6-luna`，`IMPORT_AGENT_REASONING_EFFORT` 默认 `high`，均不接受页面传值。Key 的 Agent 绑定、上游登录及权限由 Hub 管理；BillBoard 无需设备登录，也不再使用旧供应商选择和 DeepSeek 回退配置。
+分类与自然语言记账共用服务端配置。`WHEELMAKER_BASE_URL` 使用服务发布的 HTTPS Base URL，例如 `https://chat-api.example.com/api/v1`。Agent 保留 Base URL 的路径并追加 `/responses`。`WHEELMAKER_API_KEY` 是 Hub 签发的调用密钥。`IMPORT_AGENT_MODEL` 默认 `gpt-6-luna`，`IMPORT_AGENT_REASONING_EFFORT` 默认 `high`，均不接受页面传值。Key 的 Agent 绑定、上游登录及权限由 Hub 管理；BillBoard 无需设备登录，也不再使用旧供应商选择和 DeepSeek 回退配置。
 
 [AI 对账](ai-bill-analysis.md) 复用此容器与传输，但使用独立 `BILL_ANALYSIS_AGENT_*` 模型配置和长任务预算，不改变本页分类推荐的数据范围和时限。三类任务共享数据库 AI 并发与窗口；对账持有执行占用时，新分类/自然语言请求可能提示繁忙，手工输入和映射仍可使用。
 
