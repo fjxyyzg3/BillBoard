@@ -31,7 +31,7 @@ export const naturalResponse: NaturalLanguageResponse = {
     occurredAt: null, memberId: "m0", categoryId: "c0", note: "午饭" }],
 };
 
-export function completion(value: unknown, model = "gpt-6-luna") {
+export function completion(value: unknown, model = "gpt-6.3-astra") {
   return {
     id: "resp_fixture", object: "response", status: "completed", model, error: null, incomplete_details: null,
     output: [{ type: "message", status: "completed", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(value) }] }],

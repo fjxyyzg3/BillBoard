@@ -22,7 +22,7 @@ BillBoard 服务端从有效 AppSession 派生家庭／成员，校验草稿和�
 
 `agent-backend` 是 web 与 Agent 的内部网络，`agent-egress` 用于请求 WheelMaker API，Agent 不加入数据库网络。web 仅配置内部 `IMPORT_AGENT_URL` 与 `IMPORT_AGENT_TOKEN`；内部 token 不传给模型供应商。`WHEELMAKER_BASE_URL` 和 `WHEELMAKER_API_KEY` 仅注入 Agent，不传给 web、OPS、浏览器或镜像构建参数；真实地址和 Key 只放在未跟踪的私有 env。
 
-分类与自然语言记账共用服务端配置。`WHEELMAKER_BASE_URL` 使用服务发布的 HTTPS Base URL，例如 `https://chat-api.example.com/api/v1`。Agent 保留 Base URL 的路径并追加 `/responses`。`WHEELMAKER_API_KEY` 是 Hub 签发的调用密钥。`IMPORT_AGENT_MODEL` 默认 `gpt-6-luna`，`IMPORT_AGENT_REASONING_EFFORT` 默认 `high`，均不接受页面传值。Key 的 Agent 绑定、上游登录及权限由 Hub 管理；BillBoard 无需设备登录，也不再使用旧供应商选择和 DeepSeek 回退配置。
+分类与自然语言记账共用服务端配置。`WHEELMAKER_BASE_URL` 使用服务发布的 HTTPS Base URL，例如 `https://chat-api.example.com/api/v1`。Agent 保留 Base URL 的路径并追加 `/responses`。`WHEELMAKER_API_KEY` 是 Hub 签发的调用密钥。`IMPORT_AGENT_MODEL` 默认 `gpt-6.3-astra`，`IMPORT_AGENT_REASONING_EFFORT` 默认 `medium`，均不接受页面传值。Key 的 Agent 绑定、上游登录及权限由 Hub 管理；BillBoard 无需设备登录，也不再使用旧供应商选择和 DeepSeek 回退配置。
 
 [AI 对账](ai-bill-analysis.md) 复用此容器与传输，但使用独立 `BILL_ANALYSIS_AGENT_*` 模型配置和长任务预算，不改变本页分类推荐的数据范围和时限。三类任务共享数据库 AI 并发与窗口；对账持有执行占用时，新分类/自然语言请求可能提示繁忙，手工输入和映射仍可使用。
 

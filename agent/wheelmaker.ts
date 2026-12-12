@@ -27,9 +27,9 @@ function configure(options: WheelMakerRuntimeOptions, maximumTimeout = TIMEOUT_M
   } catch { throw new Error("WHEELMAKER_BASE_URL must be a private HTTPS base URL without credentials, query or fragment"); }
   const apiKey = options.apiKey.trim();
   if (!/^[\x21-\x7e]{1,2048}$/.test(apiKey)) throw new Error("WHEELMAKER_API_KEY is required and must be a valid header value");
-  const model = options.model?.trim() || "gpt-6-luna";
+  const model = options.model?.trim() || "gpt-6.3-astra";
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,255}$/.test(model)) throw new Error("Invalid WheelMaker model");
-  const reasoningEffort = options.reasoningEffort?.trim() || "high";
+  const reasoningEffort = options.reasoningEffort?.trim() || "medium";
   if (!["minimal", "low", "medium", "high", "xhigh", "max", "ultra"].includes(reasoningEffort)) throw new Error("Invalid WheelMaker reasoning effort");
   const requestedTimeout = options.timeoutMs ?? maximumTimeout;
   if (!Number.isFinite(requestedTimeout) || requestedTimeout <= 0) throw new Error("Invalid WheelMaker timeout");
@@ -159,7 +159,7 @@ export function createWheelMakerNaturalLanguageParser(options: WheelMakerRuntime
 }
 
 export function createWheelMakerBillAnalyzer(options: WheelMakerRuntimeOptions): BillAnalyzer {
-  return createRunner({ ...options, model: options.model?.trim() || "gpt-6-astra" }, {
+  return createRunner({ ...options, reasoningEffort: options.reasoningEffort?.trim() || "xhigh" }, {
     validateRequest: validateBillAnalysisRequest, validateResponse: validateBillAnalysisResponse, buildPrompt: buildBillAnalysisPrompt,
     maximumTimeoutMs: BILL_ANALYSIS_SUMMARY_TIMEOUT_MS,
     timeoutForRequest: (request) => request.stage === "batch" ? BILL_ANALYSIS_BATCH_TIMEOUT_MS : BILL_ANALYSIS_SUMMARY_TIMEOUT_MS,
@@ -168,7 +168,7 @@ export function createWheelMakerBillAnalyzer(options: WheelMakerRuntimeOptions):
 }
 
 export function createWheelMakerBillReconciler(options: WheelMakerRuntimeOptions): BillReconciler {
-  return createRunner({ ...options, model: options.model?.trim() || "gpt-6-astra" }, {
+  return createRunner({ ...options, reasoningEffort: options.reasoningEffort?.trim() || "xhigh" }, {
     validateRequest: validateBillReconciliationRequest, validateResponse: validateBillReconciliationResponse, buildPrompt: buildBillReconciliationPrompt,
     maximumTimeoutMs: BILL_RECONCILIATION_BATCH_TIMEOUT_MS,
     maximumTextBytes: MAX_BILL_RECONCILIATION_BATCH_RESULT_BYTES,

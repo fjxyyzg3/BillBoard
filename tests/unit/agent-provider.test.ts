@@ -20,7 +20,7 @@ const naturalResponse = { schemaVersion: naturalRequest.schemaVersion, outcome: 
 
 function stubResponse(content: unknown) {
   const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
-    object: "response", status: "completed", model: "gpt-6-luna", error: null,
+    object: "response", status: "completed", model: "gpt-6.3-astra", error: null,
     output: [{ type: "message", status: "completed", role: "assistant", content: [{ type: "output_text", text: JSON.stringify(content) }] }],
   })));
   vi.stubGlobal("fetch", fetchImpl);

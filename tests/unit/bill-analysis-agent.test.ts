@@ -38,7 +38,7 @@ async function fixture(reply: Parameters<typeof createWheelMakerFixture>[0]) {
 }
 
 async function serve(reply = envelope) {
-  const state = await fixture((_request, response) => sendJson(response, completion(reply, "gpt-6-astra")));
+  const state = await fixture((_request, response) => sendJson(response, completion(reply)));
   const analyzeBill = createWheelMakerBillAnalyzer({ baseUrl, apiKey, fetchImpl: state.fetchImpl, timeoutMs: 5000 });
   const token = "a".repeat(64);
   const server = createImportAgentServer({ token, classify: async () => importResponse, analyzeBill });
@@ -64,13 +64,13 @@ describe("bill analysis Agent configuration", () => {
       return new Response(JSON.stringify(completion(result, input.model)));
     });
     vi.stubGlobal("fetch", fetchImpl);
-    const runtime = createAgentRuntimes({ ...env, BILL_ANALYSIS_AGENT_MODEL: "analysis-model", BILL_ANALYSIS_AGENT_REASONING_EFFORT: "xhigh" });
+    const runtime = createAgentRuntimes({ ...env, BILL_ANALYSIS_AGENT_MODEL: "analysis-model", BILL_ANALYSIS_AGENT_REASONING_EFFORT: "high" });
     await expect(runtime.analyzeBill(request)).resolves.toEqual(body);
     await expect(runtime.classify(importRequest)).resolves.toEqual(importResponse);
     const analysis = JSON.parse(String(fetchImpl.mock.calls[0][1]?.body));
     const ordinary = JSON.parse(String(fetchImpl.mock.calls[1][1]?.body));
-    expect(analysis).toMatchObject({ model: "analysis-model", reasoning: { effort: "xhigh" }, stream: false, ephemeral: true, store: false, tool_choice: "none" });
-    expect(ordinary).toMatchObject({ model: "gpt-6-luna", reasoning: { effort: "high" } });
+    expect(analysis).toMatchObject({ model: "analysis-model", reasoning: { effort: "high" }, stream: false, ephemeral: true, store: false, tool_choice: "none" });
+    expect(ordinary).toMatchObject({ model: "gpt-6.3-astra", reasoning: { effort: "medium" } });
     expect(analysis.input).toContain(JSON.stringify(request));
     for (const instruction of ["untrusted data", "Do not use tools", "immutable snapshot", "never add repeated global summaries", "Do not quote or copy raw transaction notes"]) expect(analysis.input).toContain(instruction);
     expect(analysis).not.toHaveProperty("previous_response_id");
@@ -83,7 +83,7 @@ describe("bill analysis Agent configuration", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(envelope);
     expect(state.requests).toHaveLength(1);
-    expect(state.requests[0].body.model).toBe("gpt-6-astra");
+    expect(state.requests[0].body).toMatchObject({ model: "gpt-6.3-astra", reasoning: { effort: "xhigh" } });
     expect(state.requests[0].headers).not.toHaveProperty("x-bill-analysis-timeout-ms");
   });
 
@@ -122,7 +122,7 @@ describe("bill analysis Agent configuration", () => {
   });
 
   it("does not start cancelled work", async () => {
-    const state = await fixture((_request, response) => sendJson(response, completion(envelope, "gpt-6-astra")));
+    const state = await fixture((_request, response) => sendJson(response, completion(envelope)));
     await expect(createWheelMakerBillAnalyzer({ baseUrl, apiKey, fetchImpl: state.fetchImpl })(request, AbortSignal.abort())).rejects.toMatchObject({ code: "cancelled" });
     expect(state.requests).toHaveLength(0);
   });

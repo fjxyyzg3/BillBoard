@@ -250,11 +250,13 @@ Windows 直接发布 `127.0.0.1:3000 -> web:3000`，不再建立 SSH 隧道；HT
 ```dotenv
 WHEELMAKER_BASE_URL=https://chat-api.example.com/api/v1
 WHEELMAKER_API_KEY=replace-with-private-hub-key
-IMPORT_AGENT_MODEL=gpt-6-luna
-IMPORT_AGENT_REASONING_EFFORT=high
-BILL_ANALYSIS_AGENT_MODEL=gpt-6-astra
-BILL_ANALYSIS_AGENT_REASONING_EFFORT=high
+IMPORT_AGENT_MODEL=gpt-6.3-astra
+IMPORT_AGENT_REASONING_EFFORT=medium
+BILL_ANALYSIS_AGENT_MODEL=gpt-6.3-astra
+BILL_ANALYSIS_AGENT_REASONING_EFFORT=xhigh
 ```
+
+导入分类和自然语言记账（含语音转写后的记账）使用 `IMPORT_AGENT_*` 的模型与推理强度，AI 对账使用 `BILL_ANALYSIS_AGENT_*` 的对应配置。两组默认使用同一模型，推理强度分别为 `medium` 和 `xhigh`。
 
 填写服务发布的 HTTPS Base URL，保留路径前缀。Agent 会追加 `/responses`，例如 `/api/v1` 对应请求路径 `/api/v1/responses`。
 调用 Key 在 WheelMaker Hub 中签发、绑定 Codex 并管理，上游登录也由 Hub 负责。BillBoard 不再运行

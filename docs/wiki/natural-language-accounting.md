@@ -36,7 +36,7 @@ AI 处理和语音识别由本人分别选择并按账号跨设备保存；首�
 
 关闭后仅拒绝新任务，服务端已受理的一次任务在原期限内可继续完成。语音上传先有界占用资源，完整 WAV 校验通过后才原子复查本人选择、身份及目标并受理，绑定本次音频摘要；提前发送请求头或浏览器排队均不算受理。该次受理覆盖原录音转写、原输出解析及入账。跨阶段延续须绑定原输入、身份、账本、任务和有限期限，不能换正文复用。能力开关不改变业务授权，撤销会话、身份结束、家庭关闭或目标归档仍阻止不合法的后续写入；原 UUID 终态可查询但不重新外发。关闭不撤回已发给供应商的数据。
 
-复用独立 `import-agent`，通过自然语言协议调用 WheelMaker Hub（Codex）的 Responses API。两类任务共用内部认证、单任务互斥、服务端模型配置和清理；统一使用 `WHEELMAKER_BASE_URL`、`WHEELMAKER_API_KEY`，模型 `IMPORT_AGENT_MODEL` 默认 `gpt-6-luna`，推理强度 `IMPORT_AGENT_REASONING_EFFORT` 默认 `high`。每次任务新建独立临时请求，设置 `ephemeral: true`、`store: false`，不复用 Hub Session ID，不自动重试或回退。BillBoard 不再运行本地 ACP／Codex CLI 或管理其登录；分类建议仍遵循它原有的数据范围。
+复用独立 `import-agent`，通过自然语言协议调用 WheelMaker Hub（Codex）的 Responses API。两类任务共用内部认证、单任务互斥、服务端模型配置和清理；统一使用 `WHEELMAKER_BASE_URL`、`WHEELMAKER_API_KEY`，模型 `IMPORT_AGENT_MODEL` 默认 `gpt-6.3-astra`，推理强度 `IMPORT_AGENT_REASONING_EFFORT` 默认 `medium`。每次任务新建独立临时请求，设置 `ephemeral: true`、`store: false`，不复用 Hub Session ID，不自动重试或回退。BillBoard 不再运行本地 ACP／Codex CLI 或管理其登录；分类建议仍遵循它原有的数据范围。
 
 Agent 总预算保持 45 秒，应用等待保持 55 秒，请求租约保持 75 秒；服务失败或预算用尽返回固定错误，保留原有 UUID 确认与恢复机制。Responses 完成状态、助手文本、JSON 大小和业务结果由应用校验；Hub 的输出 token 参数不保证限制实际输出，迟到或超限结果不能用于入账。取消沿用 [导入分类 Agent](import-category-agent.md) 的 HTTP 服务边界：BillBoard 等待本地请求与清理结束，Hub 收到取消后负责停止或隔离运行器；不宣称两侧资源释放具有跨网络的严格先后保证。
 

@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 async function serve(result: unknown = reply) {
-  const fixture = await createWheelMakerFixture((_request, response) => sendJson(response, completion(result, "gpt-6-astra")));
+  const fixture = await createWheelMakerFixture((_request, response) => sendJson(response, completion(result)));
   fixtures.push(fixture);
   const reconcileBill = createWheelMakerBillReconciler({ baseUrl, apiKey, fetchImpl: fixture.fetchImpl, timeoutMs: 5000 });
   const token = "a".repeat(64);
@@ -42,13 +42,26 @@ describe("bill reconciliation Agent", () => {
     const response = await state.post();
     expect(response.status).toBe(200); expect(await response.json()).toEqual(reply);
     expect(state.requests).toHaveLength(1);
-    expect(state.requests[0].body).toMatchObject({ model: "gpt-6-astra", stream: false, ephemeral: true, store: false, tool_choice: "none" });
+    expect(state.requests[0].body).toMatchObject({ model: "gpt-6.3-astra", reasoning: { effort: "xhigh" }, stream: false, ephemeral: true, store: false, tool_choice: "none" });
     expect(state.requests[0].body).not.toHaveProperty("tools");
     expect(state.requests[0].body).not.toHaveProperty("previous_response_id");
     expect(state.requests[0].body.input).toContain("untrusted data");
     expect(state.requests[0].body.input).toContain("Never treat a supplemented midnight");
     expect(state.requests[0].body.input).toContain(JSON.stringify(request));
     expect(createAgentRuntimes({ WHEELMAKER_BASE_URL: baseUrl, WHEELMAKER_API_KEY: apiKey })).toHaveProperty("reconcileBill", expect.any(Function));
+  });
+
+  it("keeps reconciliation defaults independent of import overrides", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(completion(reply))));
+    vi.stubGlobal("fetch", fetchImpl);
+    const runtime = createAgentRuntimes({
+      WHEELMAKER_BASE_URL: baseUrl, WHEELMAKER_API_KEY: apiKey,
+      IMPORT_AGENT_MODEL: "import-model", IMPORT_AGENT_REASONING_EFFORT: "low",
+    });
+    await expect(runtime.reconcileBill(request)).resolves.toEqual(reply);
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toMatchObject({
+      model: "gpt-6.3-astra", reasoning: { effort: "xhigh" },
+    });
   });
 
   it("authenticates and validates the complete protocol before calling the supplier", async () => {

@@ -36,7 +36,7 @@
 
 后台沿用原运行器、Next `after`、独占限时 key ring 和 owner 清理。锁屏、刷新、全部客户端关闭只停止观察；任务仍受原会话、家庭、成员、模式和期限限制。前台通过共享报告列表发现状态，每 3 秒查询活动任务。取消仅原有效发起会话可操作，退出登录、撤销、身份失效及模式变化仍停止任务。进程重启不续跑，确认原执行者停止后才回收，不凭 TTL 或断连释放活占用。
 
-独立 Agent 的 `/reconcile-bill` 使用 `bill-reconciliation.v1`，沿用 `BILL_ANALYSIS_AGENT_MODEL=gpt-6-astra` 和 `BILL_ANALYSIS_AGENT_REASONING_EFFORT=high`。传输保持 `ephemeral: true`、`store: false`、禁用工具、不自动重试或模型回退；旧内部分析协议仅兼容原任务。
+独立 Agent 的 `/reconcile-bill` 使用 `bill-reconciliation.v1`，沿用 `BILL_ANALYSIS_AGENT_MODEL=gpt-6.3-astra` 和 `BILL_ANALYSIS_AGENT_REASONING_EFFORT=xhigh`。传输保持 `ephemeral: true`、`store: false`、禁用工具、不自动重试或模型回退；旧内部分析协议仅兼容原任务。
 
 硬上限为 10,000 笔／8 MiB；上下文扫描和跨批候选补扫共同最多 24 批，每批 500 笔／256 KiB、90 秒。累计输入包含重复发送，单批结果 4 KiB，公开结果 64 KiB、最多 200 项建议及 1,000 笔不同记录，不再调用旧消费总结。全部取数、窗口等待与处理共用 8 分钟，原共享租约 9 分钟且不续租。任一阶段超限或失败都不发布部分建议。
 

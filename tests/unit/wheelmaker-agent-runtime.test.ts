@@ -42,7 +42,7 @@ describe("WheelMaker Responses runtime", () => {
       expect(request).toMatchObject({ method: "POST", path: "/v1/responses", headers: {
         authorization: `Bearer ${apiKey}`, "content-type": "application/json", accept: "application/json",
       } });
-      expect(request.body).toMatchObject({ model: "gpt-6-luna", reasoning: { effort: "high" }, stream: false,
+      expect(request.body).toMatchObject({ model: "gpt-6.3-astra", reasoning: { effort: "medium" }, stream: false,
         ephemeral: true, store: false, tool_choice: "none", text: { format: { type: "json_object" } } });
       expect(request.body).not.toHaveProperty("previous_response_id");
       expect(request.body).not.toHaveProperty("tools");
@@ -86,7 +86,7 @@ describe("WheelMaker Responses runtime", () => {
     ["error", { ...valid, error: { message: "PRIVATE-UPSTREAM-DETAIL" } }],
     ["incomplete details", { ...valid, incomplete_details: { reason: "max_output_tokens" } }],
     ["missing output", { ...valid, output: undefined }], ["empty output", { ...valid, output: [] }],
-    ["SDK text shortcut", { object: "response", status: "completed", model: "gpt-6-luna", output_text: JSON.stringify(importResponse) }],
+    ["SDK text shortcut", { object: "response", status: "completed", model: valid.model, output_text: JSON.stringify(importResponse) }],
     ...["reasoning", "function_call", "web_search_call", "image_generation_call"].map((type): [string, unknown] => [type, { ...valid, output: [...valid.output, { type }] }]),
     ["wrong role", { ...valid, output: [{ ...valid.output[0], role: "user" }] }],
     ["unfinished message", { ...valid, output: [{ ...valid.output[0], status: "in_progress" }] }],
