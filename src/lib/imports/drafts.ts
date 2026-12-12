@@ -1581,14 +1581,6 @@ export async function savePaymentImportDraftOwnerMember(
   });
 }
 
-export async function saveWechatPayDraftOwnerMember(
-  draftId: string,
-  ownerMemberId: string,
-  sessionUser: SessionUser,
-) {
-  return savePaymentImportDraftOwnerMember(draftId, ownerMemberId, sessionUser);
-}
-
 export async function getImportDraftSummary(
   draftId: string,
   sessionUser: SessionUser,

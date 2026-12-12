@@ -113,19 +113,15 @@ function parseSyntheticTransactions(input: NaturalLanguageRequest): NaturalLangu
       categoryType === type && name === (incomeKind?.name ?? (transport ? "Transport" : "Dining")),
     );
     if (!category) throw new Error("Synthetic transaction category is unavailable");
-    const namedPayer = input.members.find(({ displayName }) =>
-      text.includes(`${displayName}付了`) || text.includes(`${displayName}付款`),
-    );
-    const otherPayer = /老婆(?:付了|付款|支付)|wife paid/i.test(text)
-      ? input.members.find(({ id }) => id !== input.currentMemberId) : undefined;
-    const namedRecipient = input.members.find(({ displayName }) =>
-      text.includes(`${displayName}收到`) || text.includes(`${displayName}获得`),
-    );
-    const otherRecipient = /老婆(?:昨天|今天)?(?:收到|获得)|wife received/i.test(text)
-      ? input.members.find(({ id }) => id !== input.currentMemberId) : undefined;
-    const memberId = incomeKind
-      ? namedRecipient?.id ?? otherRecipient?.id ?? input.currentMemberId
-      : namedPayer?.id ?? otherPayer?.id ?? input.currentMemberId;
+    const named = input.members.find(({ displayName }) => incomeKind
+      ? text.includes(`${displayName}收到`) || text.includes(`${displayName}获得`)
+      : text.includes(`${displayName}付了`) || text.includes(`${displayName}付款`));
+    const spouse = incomeKind ? /老婆(?:昨天|今天)?(?:收到|获得)|wife received/i.test(text) : /老婆(?:付了|付款|支付)|wife paid/i.test(text);
+    if (spouse && !named && input.members.length !== 2) {
+      issues.push({ code: "ambiguous_member", start, end });
+      continue;
+    }
+    const memberId = named?.id ?? (spouse ? input.members.find(({ id }) => id !== input.currentMemberId)!.id : input.currentMemberId);
     let occurredAt: string | null = null;
     if (/昨天|yesterday/i.test(text)) {
       const previousDay = new Date(parseShanghaiDateTimeLocal(input.referenceDateTime).getTime() - 24 * 60 * 60 * 1000);

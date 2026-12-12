@@ -82,13 +82,13 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
-async function fixture() {
+async function fixture(names = ["甲", "乙"], signedIn = 0) {
   const suffix = randomUUID();
   const household = await db.household.create({ data: { name: "Natural language fixture", ledgers: { create: { name: "Default", isDefault: true } } } });
   const ledger = await db.ledger.findFirstOrThrow({ where: { householdId: household.id, isDefault: true } });
   households.push(household.id);
   const members: Array<{ id: string; userId: string; memberName: string }> = [];
-  for (const name of ["甲", "乙"]) {
+  for (const name of names) {
     const user = await db.user.create({ data: { email: `natural-${suffix}-${members.length}@example.com`, displayName: name, passwordHash: "not-used", aiProcessingEnabled: true } });
     users.push(user.id);
     members.push(await db.householdMember.create({ data: { householdId: household.id, userId: user.id, memberName: name, role: HouseholdRole.MEMBER } }));
@@ -97,7 +97,7 @@ async function fixture() {
   const incomeCategory = await db.category.create({ data: { name: category.name, type: CategoryType.INCOME, sortOrder: 999 } });
   const refundCategory = await db.category.create({ data: { name: `Refund fixture ${suffix}`, type: CategoryType.INCOME, sortOrder: 999 } });
   categories.push(category.id, incomeCategory.id, refundCategory.id);
-  const appSession = await db.appSession.create({ data: { userId: members[0].userId, memberId: members[0].id, sessionKey: randomUUID(), expiresAt: new Date(Date.now() + 3600_000) } });
+  const appSession = await db.appSession.create({ data: { userId: members[signedIn].userId, memberId: members[signedIn].id, sessionKey: randomUUID(), expiresAt: new Date(Date.now() + 3600_000) } });
   const session = (await loadSession(appSession.id))!;
   const recheck = async () => {
     const current = await loadSession(appSession.id);
@@ -225,12 +225,66 @@ describe("natural-language entry", () => {
     expect(await db.transaction.count({ where: { householdId: current.household.id } })).toBe(0);
   });
 
+  it("refuses an oversized roster before sending any subset to the agent", async () => {
+    const { parseNaturalLanguageExpenses } = await import("@/lib/transactions/natural-language-agent");
+    const members = Array.from({ length: 500 }, (_, index) => ({ id: `m${index}`, displayName: "名".repeat(196) + index }));
+    await expect(parseNaturalLanguageExpenses({
+      schemaVersion: "natural-language-entry.v2", text: "我午饭35元", referenceDateTime: "2026-10-13T12:34",
+      members, currentMemberId: "m499", categories: [{ id: "c0", name: "Dining", displayName: "餐饮", type: "EXPENSE" }],
+    })).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect(requests).toHaveLength(0);
+  });
+
   it("excludes historical members from new inference candidates", async () => {
     const current = await fixture();
     await db.householdMember.update({ where: { id: current.members[1].id }, data: { leftAt: new Date() } });
     await createEntry(current.input, current.session, current.recheck);
     expect(requests).toHaveLength(1);
     expect(requests[0].members.map(({ displayName }) => displayName)).toEqual([current.members[0].memberName]);
+  });
+
+  it("records a named recipient and the signed-in third member once through the text action", async () => {
+    const current = await fixture(["甲", "乙", "丙", "丁"], 2);
+    await db.householdMember.update({ where: { id: current.members[3].id }, data: { leftAt: new Date() } });
+    resolveActionSession = current.recheck;
+    current.input.text = "乙收到工资8000元，我午饭35元";
+    reply = (input) => ({ body: mixedSuccess(current, input) });
+    const result = await submitAction(current.input);
+    expect(result).toMatchObject({ status: "success", count: 2, incomeAmountFen: 800000, expenseAmountFen: 3500 });
+    expect(await submitAction(current.input)).toEqual(result);
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    expect(request.members).toEqual(expect.arrayContaining(["甲", "乙", "丙"].map((displayName) => ({ id: expect.stringMatching(/^m\d+$/), displayName }))));
+    expect(request.members).toHaveLength(3);
+    expect(request.members.find(({ id }) => id === request.currentMemberId)?.displayName).toBe("丙");
+    const rows = await db.transaction.findMany({ where: { householdId: current.household.id, deletedAt: null }, orderBy: { amountFen: "desc" } });
+    expect(rows).toMatchObject([
+      { type: "INCOME", actorMemberId: current.members[1].id, createdByMemberId: current.members[2].id, ledgerId: current.ledger.id },
+      { type: "EXPENSE", actorMemberId: current.members[2].id, createdByMemberId: current.members[2].id, ledgerId: current.ledger.id },
+    ]);
+  });
+
+  it("rejects the entire batch when the named recipient leaves during inference", async () => {
+    const current = await fixture(["甲", "乙", "丙"], 2);
+    current.input.text = "乙收到工资8000元，我午饭35元";
+    reply = async (input) => {
+      await db.householdMember.update({ where: { id: current.members[1].id }, data: { leftAt: new Date() } });
+      return { body: mixedSuccess(current, input) };
+    };
+    const result = await createEntry(current.input, current.session, current.recheck);
+    expect(result.result).toMatchObject({ status: "error", code: "STALE" });
+    expect(await db.transaction.count({ where: { householdId: current.household.id } })).toBe(0);
+    expect(await db.ledgerAuditLog.count({ where: { householdId: current.household.id } })).toBe(0);
+  });
+
+  it("keeps the entire mixed batch unposted when a household role is ambiguous", async () => {
+    const current = await fixture(["甲", "乙", "丙"]);
+    current.input.text = "我午饭35元，老婆收到奖金500元";
+    const issues = [{ code: "ambiguous_member", start: current.input.text.indexOf("老婆"), end: current.input.text.length }];
+    reply = (input) => ({ body: { schemaVersion: input.schemaVersion, outcome: "needs_correction", issues } });
+    const result = await createEntry(current.input, current.session, current.recheck);
+    expect(result.result).toMatchObject({ status: "error", code: "NEEDS_CORRECTION", issues });
+    expect(await db.transaction.count({ where: { householdId: current.household.id } })).toBe(0);
   });
 
   it("atomically records mixed income and expense with separate totals", async () => {

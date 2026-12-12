@@ -4,6 +4,8 @@ import { ReconciliationApplicationController } from "@/lib/reports/bill-reconcil
 import type { BillReconciliationReportDto, ReconciliationRecord } from "@/lib/reports/bill-reconciliation-types";
 
 const report = { id: "report", generation: 1, suggestions: [] } as unknown as BillReconciliationReportDto;
+const retentionGroups = [{ noticeId: "notice", refs: ["r1", "r2", "r3"], keepRefs: ["r1", "r3"] }];
+
 function setup() {
   const saved = new Map<string, string>();
   const bodies: Record<string, unknown>[] = [];
@@ -19,31 +21,31 @@ function actionableReport(id: string): BillReconciliationReportDto {
 }
 
 describe("in-memory reconciliation workspace drafts", () => {
-  it("keeps an unfinished keeper choice when leaving and returning to the same report generation", () => {
+  it("keeps multiple retained rows when leaving and returning to the same report generation", () => {
     const { controller, saved } = setup();
-    controller.saveDraft(report, { suggestionIds: [], manualGroups: [], editor: { noticeId: "notice", refs: ["r1", "r3"], keepRef: "r1", confirmed: false, editingGroupKey: null } });
+    controller.saveDraft(report, { suggestionIds: [], retentionGroups });
     controller.activateReport({ ...report, id: "other-report" });
     controller.activateReport(report);
-    expect(controller.draftFor(report).editor).toEqual({ noticeId: "notice", refs: ["r1", "r3"], keepRef: "r1", confirmed: false, editingGroupKey: null });
+    expect(controller.draftFor(report).retentionGroups).toEqual(retentionGroups);
     expect(controller.hasUnsavedDrafts()).toBe(true);
     expect(saved.size).toBe(0);
   });
 
   it("invalidates a previous generation instead of reinterpreting its row refs", () => {
     const { controller } = setup();
-    controller.saveDraft(report, { suggestionIds: [], manualGroups: [{ noticeId: "notice", refs: ["r1", "r3"], keepRef: "r1" }], editor: null });
+    controller.saveDraft(report, { suggestionIds: [], retentionGroups });
     const replacement = { ...report, generation: 2 };
     controller.activateReport(replacement);
-    expect(controller.draftFor(replacement).manualGroups).toEqual([]);
+    expect(controller.draftFor(replacement).retentionGroups).toEqual([]);
     expect(controller.draftFor(replacement).generationReset).toBe(true);
-    expect(controller.draftFor(report).manualGroups).toEqual([]);
+    expect(controller.draftFor(report).retentionGroups).toEqual([]);
   });
 
   it("excludes the current pending report's already submitted selection from the unsaved warning", async () => {
     const { controller } = setup();
     const submitted = actionableReport("report-b");
     await controller.initialize();
-    controller.saveDraft(submitted, { suggestionIds: ["s1"], manualGroups: [], editor: null });
+    controller.saveDraft(submitted, { suggestionIds: ["s1"], retentionGroups: [] });
     expect(controller.apply(submitted, ["s1"])).toBe("started");
     await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe("unknown"));
     expect(controller.hasUnsavedDrafts()).toBe(false);
@@ -57,8 +59,8 @@ describe("in-memory reconciliation workspace drafts", () => {
     const { controller } = setup();
     const submitted = actionableReport("report-b");
     await controller.initialize();
-    controller.saveDraft(report, { suggestionIds: [], manualGroups: [], editor: { noticeId: "notice", refs: ["r1", "r3"], keepRef: "r1", confirmed: false, editingGroupKey: null } });
-    controller.saveDraft(submitted, { suggestionIds: ["s1"], manualGroups: [], editor: null });
+    controller.saveDraft(report, { suggestionIds: [], retentionGroups });
+    controller.saveDraft(submitted, { suggestionIds: ["s1"], retentionGroups: [] });
     expect(controller.apply(submitted, ["s1"])).toBe("started");
     await vi.waitFor(() => expect(controller.getSnapshot().phase).toBe("unknown"));
     expect(controller.hasUnsavedDrafts()).toBe(true);
@@ -66,7 +68,7 @@ describe("in-memory reconciliation workspace drafts", () => {
     warnBeforeLosingReconciliationDrafts(controller, event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(event.returnValue).toBe("");
-    expect(controller.draftFor(report).editor?.keepRef).toBe("r1");
+    expect(controller.draftFor(report).retentionGroups).toEqual(retentionGroups);
     expect(controller.getSnapshot().pending?.reportId).toBe("report-b");
   });
 

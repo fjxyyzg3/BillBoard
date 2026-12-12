@@ -4,7 +4,7 @@
 
 **Goal:** Harden BillBoard's production network defaults by closing public direct `3000`, rejecting default production credentials, adding proxy security headers, and updating audited dependencies.
 
-**Current Note:** Completed in `v1.0.8`. `v1.11.0` on 2026-05-20 uses nginx root routing for the BillBoard hostname; the public-direct-`3000` closure and loopback-only `3000` security boundary remain current.
+> 本计划于 `v1.0.8` 完成。`v1.11.0` 曾使用 nginx 根路径。生产 `web:3000` 仍只允许发布到本机回环地址。现行生产入口使用 HTTPS 域名转发服务和 frp。远端未部署 nginx，操作步骤见[家庭网络检查清单](../../runbooks/home-network-checklist.md)。
 
 **Architecture:** Use static tests to pin security-sensitive config behavior, then update Podman/Caddy/Windows startup files and docs with the smallest compatible changes. Keep app business logic untouched; production traffic defaults to Caddy/HTTPS while direct `3000` is local-only in the Windows fallback path.
 

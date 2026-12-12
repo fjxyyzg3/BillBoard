@@ -75,7 +75,6 @@ export function HomeView({ data }: { data: Awaited<ReturnType<typeof loadHomePag
         <div className="ios-panel relative grid grid-cols-2 overflow-hidden" data-testid="summary-grid">
           <SummaryCard
             featured
-            joined
             href={buildRecordsHref(sharedParams, { type: "expense" })}
             title={messages.ui.selectedRangeExpense}
             tone="expense"
@@ -83,7 +82,6 @@ export function HomeView({ data }: { data: Awaited<ReturnType<typeof loadHomePag
             viewLabel={messages.common.view}
           />
           <SummaryCard
-            joined
             fullWidth={fullWidthSecondary}
             href={buildRecordsHref(sharedParams, { type: "income" })}
             title={messages.home.summary.incomeTitle}
@@ -92,7 +90,6 @@ export function HomeView({ data }: { data: Awaited<ReturnType<typeof loadHomePag
             viewLabel={messages.common.view}
           />
           <SummaryCard
-            joined
             fullWidth={fullWidthSecondary}
             href={recordsHref}
             title={messages.home.summary.netTitle}

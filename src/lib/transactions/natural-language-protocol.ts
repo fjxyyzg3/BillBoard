@@ -29,7 +29,7 @@ export const naturalLanguageRequestSchema = z.object({
   text: z.string().transform(normalizeNaturalLanguageText).pipe(z.string().min(1).max(MAX_NATURAL_LANGUAGE_TEXT_LENGTH)),
   referenceDateTime: localDateTime,
   categories: z.array(z.object({ id: categoryId, name: candidateName, displayName: candidateName, type: transactionType }).strict()).min(1).max(100),
-  members: z.array(z.object({ id: memberId, displayName: candidateName }).strict()).min(1).max(2),
+  members: z.array(z.object({ id: memberId, displayName: candidateName }).strict()).min(1),
   currentMemberId: memberId,
 }).strict().superRefine((request, context) => {
   for (const field of ["categories", "members"] as const) {

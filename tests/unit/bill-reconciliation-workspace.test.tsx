@@ -73,7 +73,7 @@ describe("AI reconciliation workspace", () => {
   it("explains a stale manual group after another member handles its records and keeps removal available", async () => {
     const controller = new ReconciliationApplicationController({ identity: "account:household:member", uuid: () => "00000000-0000-4000-8000-000000000001", storage: () => ({ getItem: () => null, setItem: () => {}, removeItem: () => {} }), request: async () => { throw new Error("Rendering must not submit"); } });
     await controller.initialize();
-    controller.saveDraft(report, { suggestionIds: [], manualGroups: [], retentionGroups: [{ noticeId: "notice", refs: ["r1", "r3"], keepRefs: ["r1"] }], editor: null });
+    controller.saveDraft(report, { suggestionIds: [], retentionGroups: [{ noticeId: "notice", refs: ["r1", "r3"], keepRefs: ["r1"] }] });
     vi.spyOn(analysisProvider, "useBillReconciliationApplication").mockImplementation(() => ({ ...controller.getSnapshot(), controller }));
     const fresh: BillReconciliationReportDto = { ...report, manualReview: { processing: false, records: report.records.map((row) => ({ ref: row.ref, status: row.ref === "r1" || row.ref === "r3" ? "handled" : "available" })) } };
     const markup = renderToStaticMarkup(<BillReconciliationReportView report={fresh} locale="zh-CN" />);

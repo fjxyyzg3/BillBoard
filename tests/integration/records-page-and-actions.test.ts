@@ -1,9 +1,7 @@
-import { Children, createElement, type ComponentProps, type ReactNode } from "react";
+import { createElement, type ComponentProps, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
-import { formatLocaleNumber, type Locale } from "@/lib/i18n";
-import { formatFen } from "@/lib/money";
 import { createRecordSearchToken } from "@/lib/records/search-token";
 import { buildReportAnalytics } from "@/lib/reports/analytics";
 import type { HomeReport } from "@/lib/reports/aggregate";
@@ -144,46 +142,9 @@ vi.mock("@/components/motion-primitives", () => {
     className?: string;
   };
 
-  type RevealGroupMockProps = RevealMockProps & {
-    itemAs?: keyof HTMLElementTagNameMap;
-    itemClassName?: string;
-  };
-
   return {
-    CountUp: ({
-      className,
-      locale,
-      value,
-      variant,
-    }: {
-      className?: string;
-      locale: Locale;
-      value: number;
-      variant: "fen" | "integer";
-    }) =>
-      createElement(
-        "span",
-        { className },
-        variant === "fen"
-          ? `${value < 0 ? "-" : ""}${formatFen(Math.abs(value))}`
-          : formatLocaleNumber(value, locale),
-      ),
     Reveal: ({ as = "div", children, className }: RevealMockProps) =>
       createElement(as, { className }, children),
-    RevealGroup: ({
-      as = "div",
-      children,
-      className,
-      itemAs = "div",
-      itemClassName,
-    }: RevealGroupMockProps) =>
-      createElement(
-        as,
-        { className },
-        Children.map(children, (child, index) =>
-          createElement(itemAs, { className: itemClassName, key: index }, child),
-        ),
-      ),
   };
 });
 

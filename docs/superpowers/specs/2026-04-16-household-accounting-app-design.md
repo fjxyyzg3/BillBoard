@@ -2,7 +2,7 @@
 
 Date: 2026-04-16
 
-Current deployment note: `v1.11.0` on 2026-05-20 supersedes this document's Caddy entrypoint. Current production access is nginx root routing for the BillBoard hostname, with BillBoard listening on loopback `3000`; see `README.md` and `docs/runbooks/home-network-checklist.md` for operational steps.
+> 本文记录最初的 Caddy 方案。`v1.11.0` 曾改用 nginx 根路径。现行生产入口使用 HTTPS 域名转发服务和 frp。远端未部署 nginx，操作步骤见[家庭网络检查清单](../../runbooks/home-network-checklist.md)。
 
 ## 1. Scope and Goals
 

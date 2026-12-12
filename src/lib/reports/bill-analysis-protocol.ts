@@ -13,7 +13,6 @@ export const MAX_BILL_ANALYSIS_RESULT_BYTES = 64 * 1024;
 export const BILL_ANALYSIS_BATCH_TIMEOUT_MS = 90_000;
 export const BILL_ANALYSIS_SUMMARY_TIMEOUT_MS = 120_000;
 export const BILL_ANALYSIS_TOTAL_TIMEOUT_MS = 8 * 60_000;
-export const BILL_ANALYSIS_LEASE_MS = 9 * 60_000;
 
 const reference = z.string().regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,99}$/);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {

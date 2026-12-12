@@ -18,8 +18,7 @@ export type ReconciliationApplicationSnapshot = {
   manualGroups: ReconciliationManualSelectionGroup[] | null;
   draftRevision: number;
 };
-export type ReconciliationManualEditor = { noticeId: string; refs: string[]; keepRef: string | null; confirmed: boolean; editingGroupKey: string | null };
-export type ReconciliationWorkspaceDraft = { suggestionIds: string[]; manualGroups: ReconciliationManualGroup[]; editor: ReconciliationManualEditor | null; retentionGroups?: ReconciliationRetentionGroup[]; generationReset?: boolean; dirty?: boolean };
+export type ReconciliationWorkspaceDraft = { suggestionIds: string[]; retentionGroups: ReconciliationRetentionGroup[]; generationReset?: boolean; dirty?: boolean };
 export const RECONCILIATION_APPLICATION_STORAGE_KEY = "billboard:bill-reconciliation-application:v1";
 export const RECONCILIATION_APPLICATION_STORAGE_PREFIX = `${RECONCILIATION_APPLICATION_STORAGE_KEY}:`;
 export const MAX_RECONCILIATION_APPLICATION_POINTERS = 32;
@@ -100,7 +99,7 @@ export function defaultReconciliationSelection(suggestions: ReconciliationSugges
 }
 
 export function defaultReconciliationWorkspaceDraft(report: BillReconciliationReportDto): ReconciliationWorkspaceDraft {
-  return { suggestionIds: defaultReconciliationSelection(report.suggestions), manualGroups: [], editor: null, retentionGroups: defaultReconciliationRetentionGroups(report) };
+  return { suggestionIds: defaultReconciliationSelection(report.suggestions), retentionGroups: defaultReconciliationRetentionGroups(report) };
 }
 
 export function toggleReconciliationSelection(suggestions: ReconciliationSuggestion[], selectedIds: string[], id: string): string[] {
@@ -143,7 +142,7 @@ export class ReconciliationApplicationController {
   private update(patch: Partial<ReconciliationApplicationSnapshot>) { this.state = { ...this.state, ...patch }; this.listeners.forEach((listener) => listener()); }
   private draftKey(report: Pick<BillReconciliationReportDto, "id" | "generation">) { return `${report.id}:${report.generation}`; }
   draftFor = (report: BillReconciliationReportDto): ReconciliationWorkspaceDraft => {
-    if ((this.generations.get(report.id) ?? report.generation) > report.generation) return { suggestionIds: [], manualGroups: [], editor: null };
+    if ((this.generations.get(report.id) ?? report.generation) > report.generation) return { suggestionIds: [], retentionGroups: [] };
     const key = this.draftKey(report);
     let draft = this.drafts.get(key);
     if (!draft) {
@@ -171,7 +170,7 @@ export class ReconciliationApplicationController {
   hasUnsavedDrafts = () => {
     const pending = this.state.pending;
     const submittedKey = pending ? this.draftKey({ id: pending.reportId, generation: pending.generation }) : null;
-    return [...this.drafts.entries()].some(([key, draft]) => key !== submittedKey && draft.dirty && (draft.manualGroups.length > 0 || Boolean(draft.retentionGroups?.length) || draft.editor !== null || draft.suggestionIds.length > 0));
+    return [...this.drafts.entries()].some(([key, draft]) => key !== submittedKey && draft.dirty && (draft.retentionGroups.length > 0 || draft.suggestionIds.length > 0));
   };
   handledRefsFor = (report: BillReconciliationReportDto) => new Set([
     ...(this.handledRefs.get(this.draftKey(report)) ?? []),
@@ -329,7 +328,7 @@ export class ReconciliationApplicationController {
           this.completedRetentionGroups.set(key, [...(this.completedRetentionGroups.get(key) ?? []), ...structuredClone(result.manualGroups as ReconciliationRetentionGroup[])]);
         }
         const draft = this.drafts.get(key);
-        if (draft) this.drafts.set(key, { ...draft, suggestionIds: draft.suggestionIds.filter((id) => !result.suggestionIds?.includes(id)), manualGroups: draft.manualGroups.filter((group) => !group.refs.some((ref) => handled.has(ref))), editor: null, dirty: false });
+        if (draft) this.drafts.set(key, { ...draft, suggestionIds: draft.suggestionIds.filter((id) => !result.suggestionIds?.includes(id)), dirty: false });
       }
       this.removePointer(pending.requestId);
       this.selections.delete(pending.requestId);

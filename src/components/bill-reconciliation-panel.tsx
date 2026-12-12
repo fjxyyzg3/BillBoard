@@ -6,7 +6,7 @@ import { ReconciliationManualReview } from "@/components/bill-reconciliation-man
 import { ReconciliationRecordDetails } from "@/components/bill-reconciliation-record";
 import { getMessages, type Locale } from "@/lib/i18n";
 import { defaultReconciliationWorkspaceDraft, toggleReconciliationSelection, type ReconciliationWorkspaceDraft } from "@/lib/reports/bill-reconciliation-controller";
-import { activeReconciliationRetentionGroups, buildReconciliationRetentionCandidates, defaultReconciliationRetentionGroups, reconciliationRetentionDecisionKey, reconciliationRetentionGroupKey } from "@/lib/reports/bill-reconciliation-grouping";
+import { activeReconciliationRetentionGroups, buildReconciliationRetentionCandidates, reconciliationRetentionDecisionKey, reconciliationRetentionGroupKey } from "@/lib/reports/bill-reconciliation-grouping";
 import { previewReconciliationSelection } from "@/lib/reports/bill-reconciliation-selection";
 import type { BillReconciliationReportDto, ReconciliationManualSelectionGroup, ReconciliationPreview, ReconciliationRecord, ReconciliationRetentionGroup, ReconciliationSuggestion, ReconciliationTotals } from "@/lib/reports/bill-reconciliation-types";
 import styles from "./bill-reconciliation-retention.module.css";
@@ -98,11 +98,13 @@ export function BillReconciliationReportView({ report, locale, onRescan }: { rep
   const selectedIds = pendingHere ? currentSelection : currentSelection.filter((id) => eligible.some((item) => item.id === id));
   const records = new Map(report.records.map((row) => [row.ref, row]));
   const candidates = buildReconciliationRetentionCandidates(report);
-  const retentionGroups = draft.retentionGroups ?? defaultReconciliationRetentionGroups(report);
+  const { retentionGroups } = draft;
   const retentionByKey = new Map(retentionGroups.map((group) => [reconciliationRetentionGroupKey(group, records), group]));
   const completedGroups = controller?.completedRetentionGroupsFor(report) ?? [];
   const completedDecisions = new Set(completedGroups.map(reconciliationRetentionDecisionKey));
-  const manualGroups: ReconciliationManualSelectionGroup[] = pendingHere ? application.manualGroups ?? [] : [...draft.manualGroups, ...activeReconciliationRetentionGroups(retentionGroups).filter((group) => !completedDecisions.has(reconciliationRetentionDecisionKey(group)))];
+  const manualGroups: ReconciliationManualSelectionGroup[] = pendingHere
+    ? application.manualGroups ?? []
+    : activeReconciliationRetentionGroups(retentionGroups).filter((group) => !completedDecisions.has(reconciliationRetentionDecisionKey(group)));
   const manualUnavailable = manualGroups.some((group) => group.refs.some((ref) => unavailable.has(ref)));
   const participantCounts = new Map<string, number>();
   for (const ref of [...manualGroups.flatMap((group) => group.refs), ...report.suggestions.filter((item) => selectedIds.includes(item.id)).flatMap((item) => item.evidenceRefs)]) participantCounts.set(ref, (participantCounts.get(ref) ?? 0) + 1);

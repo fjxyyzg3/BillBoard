@@ -715,16 +715,11 @@ describe("ops instrumentation for import actions", () => {
       completedNow: true,
       createdCount: 2,
       source: "wechat_pay",
+      requiresReview: false,
     });
-    const formData = new FormData();
+    const { confirmImportReviewDraft } = await import("@/app/(app)/records/import/actions");
 
-    formData.set("draftId", "draft-1");
-
-    const { confirmImportDraftAction } = await import("@/app/(app)/records/import/actions");
-
-    await expect(confirmImportDraftAction(formData)).rejects.toThrow(
-      "REDIRECT:/records/import?draft=draft-1&completed=1",
-    );
+    await expect(confirmImportReviewDraft("draft-1")).resolves.toEqual({ success: true, requiresReview: false });
 
     expect(importDraftFindFirstOrThrowMock).not.toHaveBeenCalled();
     expect(recordAppEventMock).toHaveBeenCalledWith({
@@ -742,16 +737,11 @@ describe("ops instrumentation for import actions", () => {
       completedNow: false,
       createdCount: 2,
       source: "wechat_pay",
+      requiresReview: false,
     });
-    const formData = new FormData();
+    const { confirmImportReviewDraft } = await import("@/app/(app)/records/import/actions");
 
-    formData.set("draftId", "draft-1");
-
-    const { confirmImportDraftAction } = await import("@/app/(app)/records/import/actions");
-
-    await expect(confirmImportDraftAction(formData)).rejects.toThrow(
-      "REDIRECT:/records/import?draft=draft-1&completed=1",
-    );
+    await expect(confirmImportReviewDraft("draft-1")).resolves.toEqual({ success: true, requiresReview: false });
 
     expect(recordAppEventMock).not.toHaveBeenCalled();
   });

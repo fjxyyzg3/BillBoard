@@ -41,16 +41,10 @@
 
   /* Compatibility aliases for existing controls. */
   --ios-bg: var(--bb-bg);
-  --ios-card: var(--bb-surface);
   --ios-text: var(--bb-ink);
   --ios-muted: var(--bb-muted);
-  --ios-border: var(--bb-warm-line);
   --ios-blue: var(--bb-primary);
-  --ios-blue-soft: var(--bb-accent-soft);
-  --ios-green: var(--bb-income);
   --ios-red: var(--bb-danger);
-  --bb-shadow: var(--bb-shadow-lg);
-  --bb-shadow-soft: var(--bb-shadow-md);
 }
 
 * {

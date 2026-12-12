@@ -1,10 +1,10 @@
 {
   "name": "billboard",
-  "version": "1.69.6",
+  "version": "1.69.7",
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/fjxyyzg3/BillBoard-public.git"
+    "url": "git+https://github.com/fjxyyzg3/BillBoard.git"
   },
   "scripts": {
     "dev": "next dev --port 2500",

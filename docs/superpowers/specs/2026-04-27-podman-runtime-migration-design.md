@@ -1,5 +1,7 @@
 # Podman Runtime Migration Design
 
+> 历史方案。当前运行环境已迁回 Docker。旧环境的数据迁移和回退按 [Podman 到 Docker 迁移手册](../../runbooks/podman-to-docker.md) 执行。
+
 日期：2026-04-27
 
 ## 1. 背景与目标

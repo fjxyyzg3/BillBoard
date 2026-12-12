@@ -53,14 +53,6 @@ const transactionTypeMap = {
   expense: TransactionType.EXPENSE,
 } as const;
 
-export function parseRecordType(value: string | null | undefined): RecordTypeFilter | undefined {
-  if (value === "income" || value === "expense") {
-    return value;
-  }
-
-  return undefined;
-}
-
 function toRecordType(type: TransactionType): RecordTypeFilter {
   return type === TransactionType.INCOME ? "income" : "expense";
 }

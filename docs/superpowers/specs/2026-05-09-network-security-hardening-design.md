@@ -1,8 +1,6 @@
 # 网络安全加固设计
 
-当前状态：本设计已在 `v1.0.8` 完成。2026-05-20 的 `v1.11.0` 后续将公网入口从 Caddy 改为 nginx 根路径入口，并保留“公网不直连 `web:3000`、loopback `3000` 仅供代理/隧道使用”的安全边界。当前运维步骤以 `README.md` 和 `docs/runbooks/home-network-checklist.md` 为准。
-
-说明：下方目标和设计记录的是 `v1.0.8` 当时的加固方案；Caddy 入口细节为历史实现，当前入口以 nginx 根路径和 frpc loopback `3000` 为准。
+> 历史设计。`v1.0.8` 完成网络加固，`v1.11.0` 曾将 Caddy 替换为 nginx。生产 `web:3000` 仍只允许发布到本机回环地址。现行生产入口使用 HTTPS 域名转发服务和 frp。远端未部署 nginx，操作步骤见[家庭网络检查清单](../../runbooks/home-network-checklist.md)。
 
 ## 背景
 

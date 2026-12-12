@@ -50,10 +50,6 @@ export function normalizeReconciliationSelectionGroups(groups: readonly Reconcil
   return normalizeReconciliationManualGroups(groups as readonly ReconciliationManualGroup[]);
 }
 
-export function reconciliationManualGroupKey(group: ReconciliationManualSelectionGroup): string {
-  return "keepRefs" in group ? retentionKey(normalizeReconciliationRetentionGroups([group])[0]) : groupKey(normalizeReconciliationManualGroups([group])[0]);
-}
-
 export function deriveManualReconciliationActions(
   records: ReconciliationRecord[], suggestions: ReconciliationSuggestion[], groups: readonly ReconciliationManualSelectionGroup[],
 ): ReconciliationAction[] {

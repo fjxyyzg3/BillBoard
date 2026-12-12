@@ -1,5 +1,7 @@
 > 由 scope skill 于 2026-09-02 生成
 > 状态：已批准 2026-09-02
+>
+> 历史范围。“反馈卡顿”入口和诊断 Agent API 已移除。升级旧部署时请参照[客户端诊断功能移除约定](../wiki/client-diagnostic-reports.md)。
 
 # 客户端诊断报告与 AI 问题队列
 

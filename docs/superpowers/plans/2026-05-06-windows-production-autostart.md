@@ -4,7 +4,7 @@
 
 **Goal:** Configure BillBoard production to start on Windows boot before an interactive user login.
 
-**Current Note:** `v1.5.0` on 2026-05-15 removed the Caddy startup path from `ops/windows/start-production.ps1`. `v1.11.0` on 2026-05-20 starts BillBoard at the root path, keeps only the loopback `127.0.0.1:3000 -> web:3000` tunnel, and leaves HTTPS routing to private nginx plus frpc configuration.
+> `v1.5.0` 已从 `ops/windows/start-production.ps1` 移除 Caddy，`v1.11.0` 曾使用 nginx 根路径。当前由 Docker Desktop 直接发布 `127.0.0.1:3000`，无需 SSH 隧道。现行生产入口使用 HTTPS 域名转发服务和 frp。远端未部署 nginx，操作步骤见[家庭网络检查清单](../../runbooks/home-network-checklist.md)。
 
 **Original Architecture (superseded for HTTPS startup):** Use Windows Task Scheduler with an at-startup trigger under the existing local user context so the task can access the existing Podman machine, SSH identity, and repository files. The startup script keeps PostgreSQL in the `billboard_default` Podman network, starts the then-current Windows fallback web container, copies standalone static assets before starting Next.js, keeps the loopback-only `127.0.0.1:3000 -> web:3000` SSH tunnel alive, and the old HTTPS path started Caddy plus `8080/8443 -> Caddy:80/443` tunnels for frp-backed HTTPS when `APP_DOMAIN` was set.
 

@@ -27,6 +27,7 @@ async function createLargeIncome(page: Page) {
 
   await page.goto("/add");
   await expect(page.getByLabel("金额")).toBeEditable();
+  await expect(page.locator("main img[aria-hidden=true]")).toHaveCount(0);
   await page.getByText("收入", { exact: true }).click();
   await page.getByLabel("金额").fill("21474836.47");
   await page.getByRole("radio", { name: "工资" }).check();
@@ -44,6 +45,7 @@ test("home summary cards keep a stable mobile grid without amount overflow", asy
 
   const summaryGrid = page.getByTestId("summary-grid");
   await expect(summaryGrid).toBeVisible();
+  await expect(page.locator("main img[aria-hidden=true]")).toHaveCount(0);
 
   const columnCount = await summaryGrid.evaluate((element) => {
     return getComputedStyle(element).gridTemplateColumns.trim().split(/\s+/).length;

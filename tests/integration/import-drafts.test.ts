@@ -3060,7 +3060,7 @@ describe("import draft services", () => {
       sessionUser,
     });
 
-    await services.saveWechatPayDraftOwnerMember(draft.id, wifeMember.id, sessionUser);
+    await services.savePaymentImportDraftOwnerMember(draft.id, wifeMember.id, sessionUser);
 
     const summary = await services.getImportDraftSummary(draft.id, sessionUser);
 
@@ -3124,7 +3124,7 @@ describe("import draft services", () => {
       })),
     });
 
-    await services.saveWechatPayDraftOwnerMember(draft.id, wifeMember.id, sessionUser);
+    await services.savePaymentImportDraftOwnerMember(draft.id, wifeMember.id, sessionUser);
 
     const summary = await services.getImportDraftSummary(draft.id, sessionUser);
     const rowsByStatus = new Map(summary.rows.map((row) => [row.status, row]));
@@ -3189,7 +3189,7 @@ describe("import draft services", () => {
 
     await draftLocked;
 
-    const ownerChange = services.saveWechatPayDraftOwnerMember(
+    const ownerChange = services.savePaymentImportDraftOwnerMember(
       draft.id,
       wifeMember.id,
       sessionUser,
@@ -3233,7 +3233,7 @@ describe("import draft services", () => {
     await services.confirmImportDraft(draft.id, sessionUser);
 
     await expect(
-      services.saveWechatPayDraftOwnerMember(draft.id, wifeMember.id, sessionUser),
+      services.savePaymentImportDraftOwnerMember(draft.id, wifeMember.id, sessionUser),
     ).rejects.toThrow("Import draft is already completed");
   });
 
@@ -3247,7 +3247,7 @@ describe("import draft services", () => {
     });
 
     await expect(
-      services.saveWechatPayDraftOwnerMember(draft.id, outsideSessionUser.memberId, sessionUser),
+      services.savePaymentImportDraftOwnerMember(draft.id, outsideSessionUser.memberId, sessionUser),
     ).rejects.toThrow("Member not found");
   });
 

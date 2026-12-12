@@ -570,4 +570,46 @@ test.describe("natural-language accounting", () => {
     expect(saved.transactions).toHaveLength(2);
     expect(saved.requests).toHaveLength(2);
   });
+
+  test("keeps a three-member household's ambiguous batch editable and posts it only after the payer is named", async ({ page }) => {
+    const { owner } = await ledgerSnapshot();
+    const database = createSafeDatabaseClient();
+    try {
+      const third = await database.user.create({
+        data: {
+          email: `entry-${crypto.randomUUID()}@example.test`, displayName: "小雨", passwordHash: "not-used",
+          householdMember: { create: { householdId: owner.householdId, memberName: "小雨", role: "MEMBER" } },
+        },
+        select: { id: true, householdMember: { select: { id: true } } },
+      });
+      try {
+        await logInAndOpen(page);
+        await openNaturalLanguage(page);
+        const description = page.getByRole("textbox", { name: "收支描述", exact: true });
+        const submit = page.getByRole("button", { name: "导入", exact: true });
+        const ambiguous = "我打车22元，wife paid 35 CNY for lunch";
+        await description.fill(ambiguous);
+        await submit.click();
+        await expect(naturalLanguageFeedback(page)).toContainText("请写明付款或收款成员");
+        await expect(description).toHaveValue(ambiguous);
+        expect((await ledgerSnapshot()).transactions).toHaveLength(0);
+
+        await description.fill("我打车22元，小雨付了午饭35元");
+        await submit.click();
+        await expect(page.getByText("已记 2 笔，支出 ¥57.00", { exact: true })).toBeVisible();
+        const saved = await ledgerSnapshot();
+        expect(saved.transactions).toHaveLength(2);
+        expect(saved.transactions).toEqual(expect.arrayContaining([
+          expect.objectContaining({ amountFen: 2200, actorMemberId: owner.id, createdByMemberId: owner.id }),
+          expect.objectContaining({ amountFen: 3500, actorMemberId: third.householdMember[0].id, createdByMemberId: owner.id }),
+        ]));
+        expect(saved.requests).toHaveLength(2);
+        expect(saved.requests[0].clientRequestId).not.toBe(saved.requests[1].clientRequestId);
+      } finally {
+        await clearTransactions();
+        await database.householdMember.delete({ where: { id: third.householdMember[0].id } });
+        await database.user.delete({ where: { id: third.id } });
+      }
+    } finally { await database.$disconnect(); }
+  });
 });

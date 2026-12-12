@@ -1,5 +1,3 @@
-import type { HouseholdMemberOption } from "./types";
-
 export type ImportedMemberResolution = {
   externalName: string | null;
   fallbackApplied: boolean;
@@ -14,7 +12,7 @@ export function normalizeImportedMemberName(value: string | null | undefined): s
 
 export function resolveImportedMember(
   rawName: string | null | undefined,
-  mappingByExternalName: Map<string, string> | HouseholdMemberOption[],
+  mappingByExternalName: ReadonlyMap<string, string>,
   currentMemberId: string,
 ): ImportedMemberResolution {
   const externalName = normalizeImportedMemberName(rawName);
@@ -23,9 +21,7 @@ export function resolveImportedMember(
     return { externalName: null, fallbackApplied: false, memberId: currentMemberId };
   }
 
-  const mappedMemberId = Array.isArray(mappingByExternalName)
-    ? mappingByExternalName.find((member) => member.memberName === externalName)?.id
-    : mappingByExternalName.get(externalName);
+  const mappedMemberId = mappingByExternalName.get(externalName);
 
   if (!mappedMemberId) {
     return { externalName, fallbackApplied: true, memberId: currentMemberId };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseReconciliationApplicationDefinition, parseReconciliationApplyInput } from "@/lib/reports/bill-reconciliation-application-protocol";
-import { deriveManualReconciliationActions, normalizeReconciliationManualGroups, normalizeReconciliationRetentionGroups, previewReconciliationSelection, reconciliationManualGroupKey } from "@/lib/reports/bill-reconciliation-selection";
+import { deriveManualReconciliationActions, normalizeReconciliationManualGroups, normalizeReconciliationRetentionGroups, previewReconciliationSelection } from "@/lib/reports/bill-reconciliation-selection";
 import type { ReconciliationAppliedManualGroup, ReconciliationManualGroup, ReconciliationRecord, ReconciliationSuggestion } from "@/lib/reports/bill-reconciliation-types";
 
 const request = { requestId: "064cf6dc-1846-476d-bd0e-f57c98289170", reportId: "report-one", generation: 1 };
@@ -173,8 +173,7 @@ describe("stable manual selection identity", () => {
     const second = { noticeId: "s1", refs: ["r4", "r3"], keepRef: "r4" };
     const original = structuredClone([manualGroup, second]);
     expect(normalizeReconciliationManualGroups([second, { ...manualGroup, refs: ["r2", "r1"] }])).toEqual(normalizeReconciliationManualGroups([manualGroup, second]));
-    expect(reconciliationManualGroupKey(manualGroup)).toBe(reconciliationManualGroupKey({ ...manualGroup, refs: ["r2", "r1"] }));
-    expect(reconciliationManualGroupKey(manualGroup)).not.toBe(reconciliationManualGroupKey({ ...manualGroup, keepRef: "r1" }));
+    expect(normalizeReconciliationManualGroups([manualGroup])).not.toEqual(normalizeReconciliationManualGroups([{ ...manualGroup, keepRef: "r1" }]));
     expect(normalizeReconciliationManualGroups([manualGroup, second])).not.toEqual(normalizeReconciliationManualGroups([{ noticeId: "s1", refs: ["r1", "r2", "r3", "r4"], keepRef: "r2" }]));
     expect([manualGroup, second]).toEqual(original);
     expect(() => normalizeReconciliationManualGroups([manualGroup, manualGroup])).toThrow();
@@ -272,8 +271,7 @@ describe("multiple retained records", () => {
   it("normalizes input order while retaining the complete keep set and shared bounds", () => {
     const reordered = { ...group, refs: ["r3", "r1", "r2"], keepRefs: ["r3", "r1"] };
     expect(normalizeReconciliationRetentionGroups([reordered])).toEqual(normalizeReconciliationRetentionGroups([group]));
-    expect(reconciliationManualGroupKey(group)).toBe(reconciliationManualGroupKey(reordered));
-    expect(reconciliationManualGroupKey(group)).not.toBe(reconciliationManualGroupKey({ ...group, keepRefs: ["r1"] }));
+    expect(normalizeReconciliationRetentionGroups([group])).not.toEqual(normalizeReconciliationRetentionGroups([{ ...group, keepRefs: ["r1"] }]));
     const sized = (from: number, count: number) => ({ noticeId: "s1", refs: Array.from({ length: count }, (_, index) => `r${from + index}`), keepRefs: [`r${from}`] });
     expect(() => parseReconciliationApplyInput({ ...input, manualGroups: [sized(1, 500), sized(501, 500)] })).not.toThrow();
     expect(() => parseReconciliationApplyInput({ ...input, manualGroups: [sized(1, 501)] })).toThrow();

@@ -11,11 +11,6 @@ import {
 import { parseSuiShouJiWorkbook } from "@/lib/imports/sources/sui-shou-ji";
 import { ALIPAY_SOURCE, SUI_SHOU_JI_SOURCE, WECHAT_PAY_SOURCE } from "@/lib/imports/types";
 
-const members = [
-  { id: "husband-member", memberName: "老公" },
-  { id: "wife-member", memberName: "老婆" },
-];
-
 async function buildWorkbookBuffer(sheets: Record<string, unknown[][]>): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
 
@@ -57,16 +52,18 @@ describe("import member mapping", () => {
     });
   });
 
-  it("resolves imported members from household member arrays for compatibility", () => {
-    expect(resolveImportedMember("老婆", members, "current-member")).toEqual({
+  it("uses an explicit mapping for relationship labels and never guesses an unmapped spouse", () => {
+    const mapping = new Map([["家人", "second-member"]]);
+    expect(resolveImportedMember("老婆", mapping, "current-member")).toEqual({
       externalName: "老婆",
-      fallbackApplied: false,
-      memberId: "wife-member",
-    });
-    expect(resolveImportedMember("朋友", members, "current-member")).toEqual({
-      externalName: "朋友",
       fallbackApplied: true,
       memberId: "current-member",
+    });
+    mapping.set("老婆", "third-member");
+    expect(resolveImportedMember("老婆", mapping, "current-member")).toEqual({
+      externalName: "老婆",
+      fallbackApplied: false,
+      memberId: "third-member",
     });
   });
 });

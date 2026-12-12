@@ -27,7 +27,6 @@ const {
   saveImportDraftMappingsMock,
   saveImportDraftMemberMappingsMock,
   savePaymentImportDraftOwnerMemberMock,
-  saveWechatPayDraftOwnerMemberMock,
   setImportDraftRowDecisionsMock,
   transactionFindFirstMock,
 } = vi.hoisted(() => ({
@@ -55,7 +54,6 @@ const {
   saveImportDraftMappingsMock: vi.fn(),
   saveImportDraftMemberMappingsMock: vi.fn(),
   savePaymentImportDraftOwnerMemberMock: vi.fn(),
-  saveWechatPayDraftOwnerMemberMock: vi.fn(),
   setImportDraftRowDecisionsMock: vi.fn(),
   transactionFindFirstMock: vi.fn(),
 }));
@@ -139,7 +137,6 @@ vi.mock("@/lib/imports/drafts", () => ({
   saveImportDraftMappings: saveImportDraftMappingsMock,
   saveImportDraftMemberMappings: saveImportDraftMemberMappingsMock,
   savePaymentImportDraftOwnerMember: savePaymentImportDraftOwnerMemberMock,
-  saveWechatPayDraftOwnerMember: saveWechatPayDraftOwnerMemberMock,
   setImportDraftRowDecisions: setImportDraftRowDecisionsMock,
 }));
 
@@ -347,6 +344,7 @@ describe("records import actions", () => {
     confirmImportDraftMock.mockReset();
     confirmImportDraftMock.mockResolvedValue({
       completedNow: true,
+      requiresReview: false,
       createdCount: 1,
       source: "sui_shou_ji",
     });
@@ -360,7 +358,6 @@ describe("records import actions", () => {
     saveImportDraftMappingsMock.mockReset();
     saveImportDraftMemberMappingsMock.mockReset();
     savePaymentImportDraftOwnerMemberMock.mockReset();
-    saveWechatPayDraftOwnerMemberMock.mockReset();
     setImportDraftRowDecisionsMock.mockReset();
     getImportDuplicateCandidateMock.mockReset();
     primeSharedMocks();
@@ -385,25 +382,6 @@ describe("records import actions", () => {
     const { uploadImportDraft } = await import("@/app/(app)/records/import/actions");
 
     await expect(uploadImportDraft(formData)).rejects.toThrow(
-      "REDIRECT:/records/import?draft=draft-1",
-    );
-    expect(createSuiShouJiImportDraftMock).toHaveBeenCalledWith({
-      context: uploadContext,
-      buffer: expect.any(Buffer),
-      fileName: "export.xlsx",
-      sessionUser,
-    });
-    expect(createWechatPayImportDraftMock).not.toHaveBeenCalled();
-  });
-
-  it("keeps the legacy Sui Shou Ji upload action compatible before source is submitted", async () => {
-    createSuiShouJiImportDraftMock.mockResolvedValue({ id: "draft-1" });
-    const formData = uploadFormData();
-    formData.set("file", new File([new Uint8Array([1, 2, 3])], "export.xlsx"));
-
-    const { uploadSuiShouJiImportDraft } = await import("@/app/(app)/records/import/actions");
-
-    await expect(uploadSuiShouJiImportDraft(formData)).rejects.toThrow(
       "REDIRECT:/records/import?draft=draft-1",
     );
     expect(createSuiShouJiImportDraftMock).toHaveBeenCalledWith({
@@ -500,7 +478,7 @@ describe("records import actions", () => {
     expect(JSON.stringify(recordAppEventMock.mock.calls)).not.toContain("secret-password");
   });
 
-  it("redirects when import source is missing", async () => {
+  it("rejects a workbook without a source instead of defaulting to Sui Shou Ji", async () => {
     const formData = uploadFormData();
     formData.set("file", new File([new Uint8Array([1])], "export.xlsx"));
 
@@ -702,53 +680,14 @@ describe("records import actions", () => {
     );
   });
 
-  it("saves category mappings from mapping entries and redirects back to the draft", async () => {
-    const formData = uploadFormData();
-    formData.set("draftId", "draft-1");
-    formData.set("mapping:sui_shou_ji|EXPENSE|餐饮|三餐", "category-expense");
-    formData.set("mapping:sui_shou_ji|INCOME|职业收入|工资", "category-income");
-
-    const { saveImportMappings } = await import("@/app/(app)/records/import/actions");
-
-    await expect(saveImportMappings(formData)).rejects.toThrow(
-      "REDIRECT:/records/import?draft=draft-1",
-    );
-    expect(saveImportDraftMappingsMock).toHaveBeenCalledWith(
-      "draft-1",
-      [
-        {
-          categoryId: "category-expense",
-          mappingKey: "sui_shou_ji|EXPENSE|餐饮|三餐",
-        },
-        {
-          categoryId: "category-income",
-          mappingKey: "sui_shou_ji|INCOME|职业收入|工资",
-        },
-      ],
-      sessionUser,
-    );
-  });
-
-  it("converts the category ignore option to an explicit null and leaves empty choices unmapped", async () => {
-    const formData = uploadFormData();
-    formData.set("draftId", "draft-1");
-    formData.set("mapping:sui_shou_ji|EXPENSE|餐饮|三餐", "__ignore__");
-    formData.set("mapping:sui_shou_ji|INCOME|职业收入|工资", "category-income");
-    formData.set("mapping:sui_shou_ji|EXPENSE|交通|公交", "");
-
-    const { saveImportMappings } = await import("@/app/(app)/records/import/actions");
-
-    await expect(saveImportMappings(formData)).rejects.toThrow(
-      "REDIRECT:/records/import?draft=draft-1",
-    );
-    expect(saveImportDraftMappingsMock).toHaveBeenCalledWith(
-      "draft-1",
-      [
-        { categoryId: null, mappingKey: "sui_shou_ji|EXPENSE|餐饮|三餐" },
-        { categoryId: "category-income", mappingKey: "sui_shou_ji|INCOME|职业收入|工资" },
-      ],
-      sessionUser,
-    );
+  it("saves explicit expense and income choices together under the signed-in member", async () => {
+    const { saveImportMappingChanges } = await import("@/app/(app)/records/import/actions");
+    const changes = [
+      { categoryId: "category-expense", mappingKey: "sui_shou_ji|EXPENSE|餐饮|三餐" },
+      { categoryId: "category-income", mappingKey: "sui_shou_ji|INCOME|职业收入|工资" },
+    ];
+    expect(await saveImportMappingChanges("draft-1", changes)).toEqual({ success: true });
+    expect(saveImportDraftMappingsMock).toHaveBeenCalledWith("draft-1", changes, sessionUser);
   });
 
   it("saves only the explicit mapping changes with the authenticated household", async () => {
@@ -843,27 +782,6 @@ describe("records import actions", () => {
     );
   });
 
-  it("saves duplicate row decisions from decision entries and redirects back to the draft", async () => {
-    const formData = uploadFormData();
-    formData.set("draftId", "draft-1");
-    formData.set("decision:row-1", "KEEP");
-    formData.set("decision:row-2", "SKIP");
-
-    const { saveImportDecisions } = await import("@/app/(app)/records/import/actions");
-
-    await expect(saveImportDecisions(formData)).rejects.toThrow(
-      "REDIRECT:/records/import?draft=draft-1",
-    );
-    expect(setImportDraftRowDecisionsMock).toHaveBeenCalledWith(
-      "draft-1",
-      [
-        { rowId: "row-1", decision: ImportRowDecision.KEEP },
-        { rowId: "row-2", decision: ImportRowDecision.SKIP },
-      ],
-      sessionUser,
-    );
-  });
-
   it("reports review save failure without redirecting or treating the choices as saved", async () => {
     setImportDraftRowDecisionsMock.mockRejectedValue(new Error("Import draft row not found"));
     const { saveImportReviewDecisions } = await import("@/app/(app)/records/import/actions");
@@ -878,9 +796,12 @@ describe("records import actions", () => {
     setImportDraftRowDecisionsMock.mockResolvedValue(undefined);
     const { saveImportReviewDecisions } = await import("@/app/(app)/records/import/actions");
 
-    await expect(
-      saveImportReviewDecisions("draft-1", [{ rowId: "row-1", decision: ImportRowDecision.SKIP }]),
-    ).resolves.toEqual({ success: true });
+    const decisions = [
+      { rowId: "row-1", decision: ImportRowDecision.KEEP },
+      { rowId: "row-2", decision: ImportRowDecision.SKIP },
+    ];
+    await expect(saveImportReviewDecisions("draft-1", decisions)).resolves.toEqual({ success: true });
+    expect(setImportDraftRowDecisionsMock).toHaveBeenCalledWith("draft-1", decisions, sessionUser);
     expect(redirectMock).not.toHaveBeenCalled();
   });
 
@@ -926,26 +847,17 @@ describe("records import actions", () => {
     });
   });
 
-  it("confirms the draft and redirects to the completed query", async () => {
-    const formData = uploadFormData();
-    formData.set("draftId", "draft-1");
-
-    const { confirmImportDraftAction } = await import("@/app/(app)/records/import/actions");
-
-    await expect(confirmImportDraftAction(formData)).rejects.toThrow(
-      "REDIRECT:/records/import?draft=draft-1&completed=1",
-    );
+  it("returns the confirmation outcome for the review panel's completed view", async () => {
+    const { confirmImportReviewDraft } = await import("@/app/(app)/records/import/actions");
+    expect(await confirmImportReviewDraft("draft-1")).toEqual({ success: true, requiresReview: false });
     expect(confirmImportDraftMock).toHaveBeenCalledWith("draft-1", sessionUser);
   });
 
   it("preserves the draft and returns a retryable busy result without recording success", async () => {
     const { ResourceBusyError } = await import("@/lib/resources/admission");
     confirmImportDraftMock.mockRejectedValue(new ResourceBusyError());
-    const { confirmImportReviewDraft, confirmImportDraftAction } = await import("@/app/(app)/records/import/actions");
+    const { confirmImportReviewDraft } = await import("@/app/(app)/records/import/actions");
     expect(await confirmImportReviewDraft("draft-1")).toEqual({ success: false, error: "BUSY" });
-    const formData = uploadFormData();
-    formData.set("draftId", "draft-1");
-    await expect(confirmImportDraftAction(formData)).rejects.toThrow("REDIRECT:/records/import?draft=draft-1&error=xlsx-busy");
     expect(recordAppEventMock).not.toHaveBeenCalled();
   });
 
@@ -956,14 +868,8 @@ describe("records import actions", () => {
       requiresReview: true,
       source: "wechat_pay",
     });
-    const formData = uploadFormData();
-    formData.set("draftId", "draft-1");
-
-    const { confirmImportDraftAction } = await import("@/app/(app)/records/import/actions");
-
-    await expect(confirmImportDraftAction(formData)).rejects.toThrow(
-      "REDIRECT:/records/import?draft=draft-1&notice=IMPORT_DRAFT_CHANGED",
-    );
+    const { confirmImportReviewDraft } = await import("@/app/(app)/records/import/actions");
+    expect(await confirmImportReviewDraft("draft-1")).toEqual({ success: true, requiresReview: true });
     expect(recordAppEventMock).not.toHaveBeenCalled();
   });
 });
@@ -1952,16 +1858,12 @@ describe("records import page", () => {
     const uploadImportDraftAction = vi.fn();
 
     vi.doMock("@/app/(app)/records/import/actions", () => ({
-      confirmImportDraftAction: vi.fn(),
       confirmImportReviewDraft: vi.fn(),
       getImportCandidateDetail: vi.fn(),
-      saveImportDecisions: vi.fn(),
       saveImportReviewDecisions: vi.fn(),
       saveImportMemberMappings: vi.fn(),
-      saveImportMappings: vi.fn(),
       saveImportMappingChanges: vi.fn(),
       savePaymentOwnerMember: vi.fn(),
-      saveWechatPayOwnerMember: vi.fn(),
       uploadImportDraft: uploadImportDraftAction,
     }));
 
@@ -2001,16 +1903,12 @@ describe("records import page", () => {
       }),
     );
     vi.doMock("@/app/(app)/records/import/actions", () => ({
-      confirmImportDraftAction: vi.fn(),
       confirmImportReviewDraft: vi.fn(),
       getImportCandidateDetail: vi.fn(),
-      saveImportDecisions: vi.fn(),
       saveImportReviewDecisions: vi.fn(),
       saveImportMemberMappings: vi.fn(),
-      saveImportMappings: vi.fn(),
       saveImportMappingChanges: vi.fn(),
       savePaymentOwnerMember: savePaymentOwnerMemberAction,
-      saveWechatPayOwnerMember: vi.fn(),
       uploadImportDraft: vi.fn(),
     }));
 

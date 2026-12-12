@@ -24,6 +24,15 @@ const correction = {
 };
 
 describe("natural language entry protocol", () => {
+  it("allows the current member anywhere in a larger roster and rejects out-of-roster aliases", () => {
+    const members = Array.from({ length: 12 }, (_, index) => ({ id: `m${index}`, displayName: `成员${index}` }));
+    const input = validateNaturalLanguageRequest({ ...request, members, currentMemberId: "m11" });
+    expect(input.members).toEqual(members);
+    const result = { ...success, transactions: [{ ...expense, memberId: "m10" }] };
+    expect(validateNaturalLanguageResponse(input, result)).toEqual(result);
+    expect(() => validateNaturalLanguageResponse(input, { ...success, transactions: [{ ...expense, memberId: "m12" }] })).toThrow();
+  });
+
   it("accepts v2 income and mixed transactions bound by category types", () => {
     const mixedRequest = validateNaturalLanguageRequest({
       ...request,
@@ -67,6 +76,7 @@ describe("natural language entry protocol", () => {
     { ...request, categories: [{ ...request.categories[0], type: undefined }] },
     { ...request, categories: [{ ...request.categories[0], type: "TRANSFER" }] },
     { ...request, categories: [{ ...request.categories[0], enabled: true }] },
+    { ...request, members: [] },
     { ...request, members: [request.members[0], request.members[0]] },
     { ...request, members: [{ id: "actual-database-id", displayName: "Member" }] },
     { ...request, members: [{ ...request.members[0], email: "member@example.com" }] },

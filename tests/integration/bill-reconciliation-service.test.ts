@@ -174,7 +174,7 @@ it("preserves imported identities after applying a duplicate and blocks both sou
     const draft = await importer.create({ context, buffer: importer.buffer, fileName: "synthetic.xlsx", sessionUser });
     const summary = await services.getImportDraftSummary(draft.id, sessionUser);
     await services.saveImportDraftMappings(draft.id, summary.missingMappings.map((mapping) => ({ mappingKey: mapping.mappingKey, categoryId: expense.id })), sessionUser);
-    if (importer.source === "wechat_pay") await services.saveWechatPayDraftOwnerMember(draft.id, session.memberId, sessionUser);
+    if (importer.source === "wechat_pay") await services.savePaymentImportDraftOwnerMember(draft.id, session.memberId, sessionUser);
     else await services.saveImportDraftMemberMappings(draft.id, [{ externalName: "Owner", memberId: session.memberId }], sessionUser);
     await services.setImportDraftRowDecision(draft.id, summary.rows[0].id, "KEEP", sessionUser);
     expect(await services.confirmImportDraft(draft.id, sessionUser)).toMatchObject({ createdCount: 1 });

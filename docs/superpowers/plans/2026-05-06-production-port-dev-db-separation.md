@@ -4,7 +4,7 @@
 
 **Execution Status:** Completed in `v0.11.0` and pushed to `master`.
 
-**Current Note:** `v1.0.8` on 2026-05-09 superseded the production direct-host-`3000` default. `v1.11.0` on 2026-05-20 superseded the prefixed entrypoint with nginx root routing for the BillBoard hostname; `web:3000` is loopback-only for nginx/frpc. The dev server `2500` and `billboard_dev` database separation from this plan remain current.
+> 历史计划。`v1.0.8` 关闭了生产默认直连 `3000`，`v1.11.0` 曾改用 nginx 根路径。开发端口 `2500` 与开发库 `billboard_dev` 的隔离仍有效。现行生产入口使用 HTTPS 域名转发服务和 frp。远端未部署 nginx，操作步骤见[家庭网络检查清单](../../runbooks/home-network-checklist.md)。
 
 **Goal:** Make production directly reachable on host port `3000`, move the default dev server to `2500`, and separate dev and production database defaults.
 

@@ -1,5 +1,7 @@
 # Podman Runtime Migration Implementation Plan
 
+> 历史方案。当前运行环境已迁回 Docker。旧环境的数据迁移和回退按 [Podman 到 Docker 迁移手册](../../runbooks/podman-to-docker.md) 执行。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 将 BillBoard 的开发测试、生产部署、备份恢复容器入口从 Docker 迁移到 Podman Compose 风格。

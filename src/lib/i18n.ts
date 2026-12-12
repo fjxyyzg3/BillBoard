@@ -799,7 +799,7 @@ export const messages = {
     },
     metadata: {
       title: "家庭记账",
-      description: "快速记录两人家庭收支。",
+      description: "快速记录家庭收支。",
     },
     app: {
       brand: "BillBoard",
@@ -1043,8 +1043,7 @@ export const messages = {
       retentionDockCounts: (kept: string, removed: string) => `保留 ${kept} · 待删除 ${removed}`, retentionDockNote: "未调整组按默认处理", retentionDockPending: "正在核验原请求", retentionDockProcessing: "正在重新扫描", retentionDockBlocked: "请先调整分组选择", retentionDockNoChanges: "全部保留，无需去重",
       manualGroupUnavailable: "人工分组中的记录已处理或账本已归档。选择全部保留以跳过该组，或重新核对可用记录。",
       rescanAction: "重新扫描", backToRecords: "返回记录", scopeOnly: "扫描所选月份或年份、账本及成员的全部有效记录。记录页的搜索、金额、分类及收支筛选不参与扫描。", rangeReset: "原时间范围暂不支持对账，已明确切换为本月。",
-      manualReview: "人工核对", manualHelp: "仅选择你已核实为同一事项的重复记录；每组须同账本、同成员、同收支方向且金额相同。", chooseRecords: "选择重复记录", chooseKeep: "选择保留记录", keepChoice: "保留这条记录", confirmDuplicate: "我已核实所选记录是同一事项的重复记录", addManualGroup: "加入待应用选集", saveManualGroup: "更新分组", cancelManualEdit: "取消核对", manualGroup: "人工确认去重", editManualGroup: "编辑分组", removeManualGroup: "移除分组", manualGroupCount: (count: number) => `人工分组 ${count}`,
-      manualSelect: "至少选择两条记录，并明确选择一条保留记录。", manualMismatch: "所选记录必须属于同一账本、成员、收支方向且金额相同。请分别建立分组。", selectionConflict: "记录已被其他所选建议或人工分组占用，请先取消或移除冲突项。", unavailableRecord: "记录已处理，不能再次选择。", archivedRecord: "账本已归档，恢复后请重新扫描。", manualProcessing: "正在重新扫描，人工核对暂时锁定。扫描完成后请打开新结果。", noManualCandidates: "已无可组成重复组的可用记录。请重新扫描或查看记录。", unsavedDraft: "未提交的选集仅在本次打开的应用中保留，刷新或关闭页面会丢失。", generationReset: "报告已更新，旧代次未提交的人工分组与选择已清除，请重新核对。", manualHistoryEffect: "删除重复记录会减少其原日期的收支及笔数，并改变相关历史统计。未选择的记录保持不变。",
+      selectionConflict: "记录已被其他所选建议或人工分组占用，请先取消或移除冲突项。", unavailableRecord: "记录已处理，不能再次选择。", archivedRecord: "账本已归档，恢复后请重新扫描。", manualProcessing: "正在重新扫描，人工核对暂时锁定。扫描完成后请打开新结果。", noManualCandidates: "已无可组成重复组的可用记录。请重新扫描或查看记录。", unsavedDraft: "未提交的选集仅在本次打开的应用中保留，刷新或关闭页面会丢失。", generationReset: "报告已更新，旧代次未提交的人工分组与选择已清除，请重新核对。", manualHistoryEffect: "删除重复记录会减少其原日期的收支及笔数，并改变相关历史统计。未选择的记录保持不变。",
       title: "对账建议", legacy: "历史分析报告，仅供查看，不能应用为修改。", noFindings: "本次未发现可处理项。AI 可能遗漏关联，请结合实际账目核对。",
       selectable: "可应用建议", review: "待确认候选", notice: "仅供核对", high: "高可信", applied: "已处理", select: "选择此建议",
       selected: (count: number) => `已选择 ${count} 项`, original: "原记录与修改结果", reason: "关联理由", before: "修改前", after: "修改后", delta: "本次变化",
@@ -2282,7 +2281,7 @@ export const messages = {
     },
     metadata: {
       title: "Household Accounting",
-      description: "Fast two-person household accounting.",
+      description: "Fast household accounting.",
     },
     app: {
       brand: "BillBoard",
@@ -2529,8 +2528,7 @@ export const messages = {
       retentionDockCounts: (kept: string, removed: string) => `Keep ${kept} · Delete ${removed}`, retentionDockNote: "Defaults also apply", retentionDockPending: "Checking original request", retentionDockProcessing: "Scanning again", retentionDockBlocked: "Adjust the selection first", retentionDockNoChanges: "All kept; nothing to apply",
       manualGroupUnavailable: "Records in a manual group were handled or their ledger was archived. Keep all to skip the group, or review available records again.",
       rescanAction: "Scan again", backToRecords: "Back to records", scopeOnly: "Scan all active records in the selected month or year, ledger and member. Record search, amount, category and income/expense filters do not affect this scan.", rangeReset: "Reconciliation does not support the original date range. This month is now selected.",
-      manualReview: "Review manually", manualHelp: "Select only records you have verified describe the same duplicate transaction. Each group must share a ledger, member, direction and amount.", chooseRecords: "Select duplicate records", chooseKeep: "Choose the record to keep", keepChoice: "Keep this record", confirmDuplicate: "I verified that these records duplicate the same transaction", addManualGroup: "Add to selected changes", saveManualGroup: "Update group", cancelManualEdit: "Cancel review", manualGroup: "Manually confirmed duplicates", editManualGroup: "Edit group", removeManualGroup: "Remove group", manualGroupCount: (count: number) => `Manual group ${count}`,
-      manualSelect: "Select at least two records and explicitly choose one to keep.", manualMismatch: "Selected records must share a ledger, member, direction and amount. Create separate groups.", selectionConflict: "A record is already used by another selected suggestion or manual group. Deselect or remove the conflicting item first.", unavailableRecord: "Already handled; this record cannot be selected again.", archivedRecord: "The ledger is archived. Restore it and scan again.", manualProcessing: "A new scan is running. Manual review is locked. Open the new result when it finishes.", noManualCandidates: "No available matching records remain. Scan again or view the records.", unsavedDraft: "Unsubmitted changes stay only in this open app. Refreshing or closing the page loses them.", generationReset: "The report was replaced. Unsubmitted selections and manual groups from its previous generation were cleared. Review again.", manualHistoryEffect: "Deleting duplicates reduces income, expenses and counts on their original dates and changes historical totals. Unselected records stay unchanged.",
+      selectionConflict: "A record is already used by another selected suggestion or manual group. Deselect or remove the conflicting item first.", unavailableRecord: "Already handled; this record cannot be selected again.", archivedRecord: "The ledger is archived. Restore it and scan again.", manualProcessing: "A new scan is running. Manual review is locked. Open the new result when it finishes.", noManualCandidates: "No available matching records remain. Scan again or view the records.", unsavedDraft: "Unsubmitted changes stay only in this open app. Refreshing or closing the page loses them.", generationReset: "The report was replaced. Unsubmitted selections and manual groups from its previous generation were cleared. Review again.", manualHistoryEffect: "Deleting duplicates reduces income, expenses and counts on their original dates and changes historical totals. Unselected records stay unchanged.",
       title: "Reconciliation suggestions", legacy: "Historical analysis report. Read only; its text cannot be applied as changes.", noFindings: "No actionable items found in this scan. AI can miss links; check against the actual transactions.",
       selectable: "Ready to apply", review: "Needs confirmation", notice: "For review only", high: "High confidence", applied: "Already handled", select: "Select this suggestion",
       selected: (count: number) => `${count} suggestion${count === 1 ? "" : "s"} selected`, original: "Original records and changes", reason: "Reason for this link", before: "Before", after: "After", delta: "Selected change",

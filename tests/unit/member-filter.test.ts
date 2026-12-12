@@ -3,6 +3,14 @@ import { buildMemberFilterOptions, parseMemberFilter, selectMemberIds } from "@/
 import { buildMemberFilterHref } from "@/components/member-filter";
 
 describe("household member filters", () => {
+  it("selects an explicit member regardless of roster order and never treats spouse as a position", () => {
+    const members = [{ id: "me" }, { id: "second" }, { id: "third" }];
+    expect(selectMemberIds(members)).toEqual(["me", "second", "third"]);
+    expect(selectMemberIds(members, "third")).toEqual(["third"]);
+    expect(selectMemberIds([...members].reverse(), "third")).toEqual(["third"]);
+    expect(() => selectMemberIds(members, "spouse")).toThrow("Unauthorized");
+  });
+
   it("keeps historical memberships distinct and rejects foreign or ambiguous selections", () => {
     const members = [{ id: "former" }, { id: "current" }];
     expect(selectMemberIds(members)).toEqual(["former", "current"]);

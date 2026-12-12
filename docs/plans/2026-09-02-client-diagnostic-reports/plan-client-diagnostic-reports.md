@@ -1,6 +1,9 @@
 # Client Diagnostic Reports Implementation Plan
 
 > 状态：已完成
+>
+> 本计划记录已下线的功能。现行行为和迁移边界见[客户端诊断功能移除约定](../../wiki/client-diagnostic-reports.md)。
+>
 > 来源规格：docs/scope/2026-09-02-client-diagnostic-reports.md
 > 目标分支：codex/client-diagnostic-reports
 

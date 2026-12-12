@@ -3,7 +3,7 @@
 import { extractEncryption, withHouseholdEncryption } from "@/lib/encryption/request";
 import { EncryptionRequestError, type EncryptionInput } from "@/lib/encryption/types";
 
-import { AppEventType, ImportRowDecision } from "@prisma/client";
+import { AppEventType, type ImportRowDecision } from "@prisma/client";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
 
@@ -26,7 +26,6 @@ import {
   getImportDuplicateCandidate,
   type ImportDraftMappingInput,
 } from "@/lib/imports/drafts";
-import { IGNORE_IMPORT_MAPPING_VALUE } from "@/lib/imports/mapping-form";
 import {
   ALIPAY_SOURCE,
   CMB_SOURCE,
@@ -249,22 +248,6 @@ export async function uploadImportDraft(formData: FormData) {
   }
 }
 
-export async function uploadSuiShouJiImportDraft(formData: FormData) {
-  const source = String(formData.get("source") ?? "").trim();
-
-  if (source) {
-    return uploadImportDraft(formData);
-  }
-
-  const compatibleFormData = new FormData();
-  for (const [key, value] of formData.entries()) {
-    compatibleFormData.append(key, value);
-  }
-  compatibleFormData.set("source", SUI_SHOU_JI_SOURCE);
-
-  return uploadImportDraft(compatibleFormData);
-}
-
 export async function savePaymentOwnerMember(formData: FormData) {
   let started = false;
   try {
@@ -280,43 +263,6 @@ export async function savePaymentOwnerMember(formData: FormData) {
       const sessionUser = await requireAppSession();
 
       await savePaymentImportDraftOwnerMember(draftId, ownerMemberId, sessionUser);
-
-      redirectToDraft(draftId, formData);
-    });
-  } catch (error) {
-    if (started) throw error;
-    if (error instanceof EncryptionRequestError) redirectToDraft(readDraftId(formData), formData);
-    throw error;
-  }
-}
-
-export async function saveWechatPayOwnerMember(formData: FormData) {
-  return savePaymentOwnerMember(formData);
-}
-
-export async function saveImportMappings(formData: FormData) {
-  let started = false;
-  try {
-    return await withHouseholdEncryption(extractEncryption(formData), async () => {
-      started = true;
-      const draftId = readDraftId(formData);
-      const sessionUser = await requireAppSession();
-      const mappings = Array.from(formData.entries()).flatMap(([key, value]) => {
-        if (!key.startsWith("mapping:") || typeof value !== "string" || !value) {
-          return [];
-        }
-
-        return [
-          {
-            categoryId: value === IGNORE_IMPORT_MAPPING_VALUE ? null : value,
-            mappingKey: key.slice("mapping:".length),
-          },
-        ];
-      });
-
-      if (mappings.length > 0) {
-        await saveImportDraftMappings(draftId, mappings, sessionUser);
-      }
 
       redirectToDraft(draftId, formData);
     });
@@ -395,30 +341,6 @@ export async function saveImportMemberMappings(formData: FormData) {
   }
 }
 
-export async function saveImportDecisions(formData: FormData) {
-  let started = false;
-  try {
-    return await withHouseholdEncryption(extractEncryption(formData), async () => {
-      started = true;
-      const draftId = readDraftId(formData);
-      const sessionUser = await requireAppSession();
-
-      const decisions = Array.from(formData.entries()).flatMap(([key, value]) =>
-        key.startsWith("decision:") && (value === ImportRowDecision.KEEP || value === ImportRowDecision.SKIP)
-          ? [{ rowId: key.slice("decision:".length), decision: value }]
-          : [],
-      );
-      await setImportDraftRowDecisions(draftId, decisions, sessionUser);
-
-      redirectToDraft(draftId, formData);
-    });
-  } catch (error) {
-    if (started) throw error;
-    if (error instanceof EncryptionRequestError) redirectToDraft(readDraftId(formData), formData);
-    throw error;
-  }
-}
-
 export async function saveImportReviewDecisions(
   draftId: string,
   decisions: Array<{ rowId: string; decision: ImportRowDecision }>, encryption?: EncryptionInput
@@ -477,34 +399,6 @@ async function confirmDraftAndRecordEvent(draftId: string) {
   }
 
   return result;
-}
-
-export async function confirmImportDraftAction(formData: FormData) {
-  let started = false;
-  try {
-    return await withHouseholdEncryption(extractEncryption(formData), async () => {
-      started = true;
-      const draftId = readDraftId(formData);
-      try {
-        const result = await confirmDraftAndRecordEvent(draftId);
-        redirect(result.requiresReview
-          ? `/records/import?draft=${encodeURIComponent(draftId)}&notice=IMPORT_DRAFT_CHANGED`
-          : `/records/import?draft=${encodeURIComponent(draftId)}&completed=1`);
-      } catch (error) {
-        if (error instanceof ResourceBusyError || error instanceof ResourceExpiredError) {
-          redirect(`/records/import?draft=${encodeURIComponent(draftId)}&error=${error instanceof ResourceBusyError ? XLSX_BUSY : XLSX_TIMEOUT}`);
-        }
-        throw error;
-      }
-    });
-  } catch (error) {
-    if (started) throw error;
-    const draftId = String(formData.get("draftId") ?? "");
-    if (error instanceof ResourceBusyError || error instanceof ResourceExpiredError) {
-      redirect(`/records/import?draft=${encodeURIComponent(draftId)}&error=${error instanceof ResourceBusyError ? XLSX_BUSY : XLSX_TIMEOUT}`);
-    }
-    throw error;
-  }
 }
 
 export async function confirmImportReviewDraft(draftId: string, encryption?: EncryptionInput) {

@@ -118,7 +118,8 @@ beforeAll(async () => {
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ schemaVersion: value.schemaVersion, outcome: "success", transactions: [{
         type: "EXPENSE", start: 0, end: value.text.length, amountFen: 3500, occurredAt: null,
-        memberId: value.currentMemberId, categoryId: value.categories.find((category) => category.name === "Dining" && category.type === "EXPENSE")!.id, note: "午饭",
+        memberId: value.members.find(({ displayName }) => displayName === "甲")!.id,
+        categoryId: value.categories.find((category) => category.name === "Dining" && category.type === "EXPENSE")!.id, note: "午饭",
       }] }));
     } catch { response.writeHead(500).end(); }
   });
@@ -138,6 +139,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await Promise.all(leases.splice(0).map((lease) => release(lease)));
+  await db.appEvent.deleteMany({ where: { householdId: { in: households } } });
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await db.resourceLease.deleteMany({ where: { kind: { in: ["ai", "voice"] } } });
@@ -160,6 +162,30 @@ afterAll(async () => {
 });
 
 describe("bounded voice processing acceptance", () => {
+  it("posts a bound transcript from a third member to the named payer and original ledger just once", async () => {
+    const payer = await fixture();
+    const { householdId, ledgerId } = payer.context;
+    await member(householdId, ledgerId, "乙", "MEMBER");
+    const current = await member(householdId, ledgerId, "丙", "MEMBER");
+    const { admissionId, requestId } = await prepare(current);
+    routeSessionId = current.session.appSessionId;
+    const { POST } = await import("@/app/api/voice/entry/route");
+    const post = () => POST(new Request("https://billboard.test/api/voice/entry", {
+      method: "POST", headers: { origin: "https://billboard.test", host: "billboard.test", "content-type": "application/json" },
+      body: JSON.stringify(input(current, requestId, admissionId)),
+    })).then((response) => response.json());
+    const result = await post();
+    expect(result).toMatchObject({ status: "success", requestId, count: 1, expenseAmountFen: 3500 });
+    expect(await post()).toEqual(result);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].members).toHaveLength(3);
+    expect(requests[0].members.find(({ id }) => id === requests[0].currentMemberId)?.displayName).toBe("丙");
+    expect(await db.voiceProcessingAdmission.findUniqueOrThrow({ where: { id: admissionId } })).toMatchObject({ consumedAt: expect.any(Date) });
+    expect(await db.transaction.findMany({ where: { householdId, deletedAt: null } })).toMatchObject([
+      { ledgerId, actorMemberId: payer.session.memberId, createdByMemberId: current.session.memberId, amountFen: 3500 },
+    ]);
+  });
+
   it("does not grandfather headers or an unfinished audio upload across a later choice closure", async () => {
     const current = await fixture();
     await preferences(current.session, { ai: true, voice: true });

@@ -16,8 +16,6 @@ export const MAX_BILL_RECONCILIATION_SUGGESTIONS = 200;
 export const MAX_BILL_RECONCILIATION_RESULT_ROWS = 1000;
 export const MAX_BILL_RECONCILIATION_CONTENT_BYTES = 16 * 1024 * 1024;
 export const BILL_RECONCILIATION_BATCH_TIMEOUT_MS = 90_000;
-export const BILL_RECONCILIATION_TOTAL_TIMEOUT_MS = 8 * 60_000;
-export const BILL_RECONCILIATION_LEASE_MS = 9 * 60_000;
 
 export class BillReconciliationError extends Error {
   constructor(readonly code: BillAnalysisErrorCode) { super(code); }
@@ -54,7 +52,6 @@ const sourceRow = z.object({
   dependencyHash: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
 
-export const billReconciliationSourceRowSchema = sourceRow;
 export const billReconciliationSnapshotSchema = z.object({ scope: billAnalysisScopeSchema,
   locale: z.enum(["zh-CN", "en-US"]), range: billAnalysisRangeSchema, snapshotAt: timestamp,
   rows: z.array(sourceRow).max(MAX_BILL_RECONCILIATION_ROWS),

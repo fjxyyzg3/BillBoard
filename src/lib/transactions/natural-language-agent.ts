@@ -1,3 +1,4 @@
+import { MAX_AGENT_BODY_BYTES } from "../imports/agent-protocol";
 import {
   validateNaturalLanguageResponse,
   type NaturalLanguageRequest,
@@ -47,9 +48,11 @@ export async function parseNaturalLanguageExpenses(request: NaturalLanguageReque
     endpoint = new URL("/parse-expenses", configured);
   } catch { throw new NaturalLanguageAgentError("UNAVAILABLE"); }
   try {
+    const body = JSON.stringify(request);
+    if (Buffer.byteLength(body, "utf8") > MAX_AGENT_BODY_BYTES) throw new NaturalLanguageAgentError("UNAVAILABLE");
     const response = await fetch(endpoint, {
       method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(request), cache: "no-store", redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(55_000)]) : AbortSignal.timeout(55_000),
+      body, cache: "no-store", redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(55_000)]) : AbortSignal.timeout(55_000),
     });
     if (!response.ok) {
       let code: unknown;

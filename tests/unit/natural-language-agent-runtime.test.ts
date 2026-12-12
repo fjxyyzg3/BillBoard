@@ -32,6 +32,24 @@ afterEach(async () => {
 });
 
 describe("natural-language Responses protocol and HTTP endpoint", () => {
+  it.each([1, 2, 4])("uses spouse shorthand only with exactly two candidates (size %i)", async (size) => {
+    const members = Array.from({ length: size }, (_, index) => ({ id: `m${index}`, displayName: `成员${index}` }));
+    const state = await serve(naturalResponse);
+    const response = await state.post({ ...naturalRequest, members });
+    expect(response.status).toBe(200);
+    const prompt = String(state.requests[0].body.input);
+    expect(prompt).toContain('"给老婆买衣服 100 元" defaults to currentMemberId');
+    expect(prompt).toContain("omitted income recipient defaults to currentMemberId");
+    expect(prompt).toContain("ambiguous_member");
+    if (size === 2) {
+      expect(prompt).toContain("Explicit spouse payment");
+      expect(prompt).toContain('"老婆收到单位奖金 500 元" belongs to the other household member');
+    } else {
+      expect(prompt).not.toContain("the other household member");
+      expect(prompt).toContain("Never infer a spouse from candidate order");
+    }
+  });
+
   it("preserves the task-specific prompt, date reference and validated expense fields", async () => {
     const state = await serve(naturalResponse);
     const response = await state.post();

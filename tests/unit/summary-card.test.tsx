@@ -3,17 +3,25 @@ import { describe, expect, test } from "vitest";
 import { SummaryCard } from "@/components/summary-card";
 
 describe("SummaryCard", () => {
-  test("renders the matching decorative artwork for each visual type", () => {
-    const visuals = ["income", "expense", "net", "records"] as const;
+  test.each(["income", "expense", "neutral", "deficit"] as const)("renders a linked, static %s total with its currency and accessible label", (tone) => {
+    const value = tone === "deficit" ? "-1,234.56" : "1,234.56";
+    const markup = renderToStaticMarkup(
+      <SummaryCard title="Total" tone={tone} featured={tone === "expense"} value={value} href="/records?ledger=daily" viewLabel="View" />,
+    );
+    expect(markup).toContain('href="/records?ledger=daily"');
+    expect(markup).toContain("Total");
+    expect(markup).toContain('class="sr-only">View');
+    expect(markup).toContain(`¥</span>${value}`);
+    expect(markup).not.toContain("<img");
+    if (tone === "deficit") expect(markup).toContain("--bb-danger");
+    if (tone === "expense") expect(markup).toContain("bb-summary-value--featured");
+  });
 
-    for (const visual of visuals) {
-      const markup = renderToStaticMarkup(
-        <SummaryCard title="Title" value="0.00" visual={visual} />,
-      );
-
-      expect(markup).toContain(`summary-${visual}.webp`);
-      expect(markup).toContain("aria-hidden=\"true\"");
-      expect(markup).toContain("loading=\"lazy\"");
-    }
+  test("allows long income totals to occupy both mobile columns", () => {
+    const markup = renderToStaticMarkup(
+      <SummaryCard title="Income" tone="income" fullWidth value="21,474,836.47" href="/records?type=income" viewLabel="View" />,
+    );
+    expect(markup).toContain("col-span-2 sm:col-span-1");
+    expect(markup).toContain("21,474,836.47");
   });
 });
