@@ -326,8 +326,6 @@ test("all duplicate candidates open read-only old records and unavailable candid
     await page.goto(`/records/import?draft=${fixture.draft.id}`);
     const row = page.getByTestId("import-review-row");
     await row.getByLabel("导入", { exact: true }).check();
-    await expect(row.getByRole("button", { name: "查看原记录", exact: true })).toHaveCount(0);
-    await row.getByTestId("import-row-details").locator("summary").first().click();
     await expect(row.getByRole("button", { name: "查看原记录", exact: true })).toHaveCount(3);
     await row.getByText("展开其余 1 个候选", { exact: true }).click();
     await expect(row.getByRole("button", { name: "查看原记录", exact: true })).toHaveCount(4);

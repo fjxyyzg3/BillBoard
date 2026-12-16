@@ -1,9 +1,8 @@
-import { CategoryIconBadge } from "@/components/category-icon-badge";
-import { MaskedAmount } from "@/components/masked-amount";
 import { MemberFilter } from "@/components/member-filter";
 import { Reveal } from "@/components/motion-primitives";
 import { RecordExport } from "@/components/record-export";
 import { RecordsFilterBar } from "@/components/records-filter-bar";
+import { RecordsListClient, type RecordsListGroupView } from "@/components/records-list-client";
 import { RecordsSummaryBar } from "@/components/records-summary-bar";
 import { ReportRangeControls } from "@/components/report-range-controls";
 import { TransactionEditorDrawer } from "@/components/transaction-editor-drawer";
@@ -14,12 +13,18 @@ import {
   getCategoryDisplayName, getLedgerDisplayName, getMemberDisplayName, getMessages,
   type Locale
 } from "@/lib/i18n";
-import { formatFen } from "@/lib/money";
 import { buildMemberFilterOptions } from "@/lib/records/member-filter";
+import {
+  ALIPAY_SOURCE,
+  CMB_SOURCE,
+  SUI_SHOU_JI_SOURCE,
+  WECHAT_PAY_SOURCE,
+  type ImportSource,
+} from "@/lib/imports/types";
 import { buildReconciliationWorkspaceHref } from "@/lib/reports/bill-reconciliation-workspace";
 import { buildCopyRecordHref } from "@/lib/transactions/copy-seed";
 import { getCurrentShanghaiDateTimeLocal } from "@/lib/transactions/datetime";
-import { ArrowLeft, ReceiptText, Sparkles, Upload } from "lucide-react";
+import { ArrowLeft, Sparkles, Upload } from "lucide-react";
 import Link from "next/link";
 import type { loadRecordsPage } from "./loader";
 
@@ -39,14 +44,30 @@ function formatRecordDate(date: Date, locale: Locale) {
 }
 
 
+function formatBatchSource(source: ImportSource, locale: Locale) {
+  const sources = getMessages(locale).import.sources;
+  if (source === SUI_SHOU_JI_SOURCE) return sources.suiShouJi;
+  if (source === WECHAT_PAY_SOURCE) return sources.wechatPay;
+  if (source === ALIPAY_SOURCE) return sources.alipay;
+  if (source === CMB_SOURCE) return sources.cmb;
+  return source;
+}
+
+
 export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadRecordsPage>> }) {
-  const { rangeOptions, selectedRange, locale, user, view, ledgerId, actorMemberId, queryRangeBounds, categoryOptions, householdMembers, drillDownFrom, drillDownTo, originalRangeHref, typeFilter, categoryIdFilter, searchTerm, amountFilter, amountError, summary, records, recordGroups, selectedRecordParams, hasPreviousPage, hasNextPage, pageNumber, previousPageHref, nextPageHref, selectedRecord, context, closeHref, returnTo, pageSize } = data;
+  const { rangeOptions, selectedRange, locale, user, view, ledgerId, actorMemberId, queryRangeBounds, categoryOptions, householdMembers, drillDownFrom, drillDownTo, originalRangeHref, importBatchBanner, exitImportBatchHref, typeFilter, categoryIdFilter, searchTerm, amountFilter, amountError, summary, records, recordGroups, selectedRecordParams, hasPreviousPage, hasNextPage, pageNumber, previousPageHref, nextPageHref, selectedRecord, context, closeHref, returnTo, pageSize } = data;
   const messages = getMessages(locale);
   const selectedExportCategory = categoryIdFilter
     ? categoryOptions.find((category) => category.id === categoryIdFilter)
     : undefined;
+  const importBatchSourceLabel = importBatchBanner
+    ? formatBatchSource(importBatchBanner.source, locale)
+    : undefined;
+  const importBatchCompletedLabel = importBatchBanner
+    ? formatLocaleDateTime(importBatchBanner.completedAt, locale)
+    : undefined;
   const activeExportFilters =
-    typeFilter || categoryIdFilter || searchTerm || amountFilter
+    typeFilter || categoryIdFilter || searchTerm || amountFilter || importBatchBanner
       ? {
           type: typeFilter,
           categoryId: categoryIdFilter,
@@ -55,8 +76,49 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
             : undefined,
           search: searchTerm,
           amountFilter,
+          importDraftId: importBatchBanner?.draftId,
+          importDraftLabel:
+            importBatchSourceLabel && importBatchCompletedLabel
+              ? messages.records.importBatch.exportChip(importBatchSourceLabel, importBatchCompletedLabel)
+              : undefined,
         }
       : undefined;
+  const activeMembers = householdMembers
+    .filter((member) => member.leftAt === null && member.user.status === "ACTIVE")
+    .map((member) => ({ id: member.id, memberName: member.memberName }));
+  const listGroups: RecordsListGroupView[] = recordGroups.map((group) => ({
+    key: group.key,
+    dateLabel: group.date ? formatRecordDate(group.date, locale) : undefined,
+    rows: group.records.map((record) => {
+      const rowParams = new URLSearchParams(selectedRecordParams.toString());
+      const categoryDisplayName = getCategoryDisplayName(record.categoryName, locale);
+      const hasNote = Boolean(record.note?.trim());
+      rowParams.set("record", record.id);
+
+      return {
+        id: record.id,
+        href: buildRecordsHref(rowParams),
+        type: record.type,
+        amountFen: record.amountFen,
+        categoryName: record.categoryName,
+        categoryDisplayName,
+        title: record.note?.trim() || categoryDisplayName,
+        hasNote,
+        actorDisplayName: getMemberDisplayName(record.actorMemberName, record.actorMemberInactive, locale),
+        ledgerId: record.ledgerId,
+        ledgerDisplayName: getLedgerDisplayName(record.ledgerName, locale),
+        ledgerArchived: record.ledgerArchivedAt !== null,
+        occurredAtIso: record.occurredAt.toISOString(),
+        occurredAtLabel: group.date
+          ? new Intl.DateTimeFormat(locale, {
+              timeZone: "Asia/Shanghai",
+              hour: "2-digit",
+              minute: "2-digit",
+            }).format(record.occurredAt)
+          : formatLocaleDateTime(record.occurredAt, locale),
+      };
+    }),
+  }));
 
   return (
     <section className="space-y-4">
@@ -72,7 +134,7 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
                 <span className="sr-only sm:not-sr-only">{messages.billAnalysis.title}</span>
               </Link>
               <RecordExport
-                key={`${user.householdId}:${user.memberId}:${ledgerId ?? "all"}:${actorMemberId ?? "all"}`}
+                key={`${user.householdId}:${user.memberId}:${ledgerId ?? "all"}:${actorMemberId ?? "all"}:${importBatchBanner?.draftId ?? "none"}`}
                 ledgerId={ledgerId}
                 actorMemberId={actorMemberId}
                 members={buildMemberFilterOptions(householdMembers, locale)}
@@ -106,6 +168,39 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
             </div>
             <MemberFilter compact members={buildMemberFilterOptions(householdMembers, locale)} actorMemberId={actorMemberId} locale={locale} />
           </div>
+          {importBatchBanner && importBatchSourceLabel && importBatchCompletedLabel ? (
+            <div
+              className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 px-3.5 py-2.5 text-xs"
+              data-draft-id={importBatchBanner.draftId}
+              data-testid="records-import-batch-banner"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-semibold text-[var(--bb-ink)]">
+                  {messages.records.importBatch.title} ·{" "}
+                  {messages.records.importBatch.meta(
+                    importBatchSourceLabel,
+                    importBatchCompletedLabel,
+                    `${getLedgerDisplayName(importBatchBanner.ledgerName, locale)}${importBatchBanner.ledgerArchivedAt ? messages.import.candidateArchivedLedger : ""}`,
+                  )}
+                </p>
+                <p className="text-[var(--bb-muted)]">
+                  {messages.records.importBatch.counts(
+                    formatLocaleNumber(importBatchBanner.importedCount, locale),
+                    formatLocaleNumber(importBatchBanner.activeCount, locale),
+                  )}
+                </p>
+              </div>
+              <Link
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bb-warm-line)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--bb-ink)] transition hover:bg-[var(--bb-warm-surface)]"
+                data-testid="records-exit-import-batch"
+                href={exitImportBatchHref}
+                prefetch={false}
+              >
+                <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                {messages.records.importBatch.exit}
+              </Link>
+            </div>
+          ) : null}
           {drillDownFrom && drillDownTo ? (
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--bb-warm-line)] pb-2" data-testid="records-drilldown-range">
               <div className="min-w-0 text-xs leading-5 text-[var(--bb-muted)]">
@@ -144,85 +239,14 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
       </Reveal>
 
       <Reveal delay={0.1}>
-        <div className={styles.recordsList}>
-          {records.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 p-10 text-center">
-              <span
-                aria-hidden="true"
-                className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bb-warm-surface)] text-[var(--bb-muted)]"
-              >
-                <ReceiptText className="h-5 w-5" strokeWidth={1.6} />
-              </span>
-              <p className="text-sm text-[var(--bb-muted)]">{messages.records.empty}</p>
-            </div>
-          ) : (
-            <div className="min-w-0">
-              {recordGroups.map((group) => (
-                <div key={group.key}>
-                  {group.date ? (
-                    <h2 className={styles.recordDate} data-testid="records-date-heading">
-                      <time dateTime={group.key}>{formatRecordDate(group.date, locale)}</time>
-                    </h2>
-                  ) : null}
-                  <ul className="divide-y divide-[var(--bb-warm-line)]">
-                    {group.records.map((record) => {
-                      const rowParams = new URLSearchParams(selectedRecordParams.toString());
-                      const categoryName = getCategoryDisplayName(record.categoryName, locale);
-                      const recordTitle = record.note?.trim() || categoryName;
-
-                      rowParams.set("record", record.id);
-
-                      return (
-                        <li key={record.id}>
-                          <Link
-                            className={styles.recordRow}
-                            href={buildRecordsHref(rowParams)}
-                            prefetch={false}
-                            scroll={false}
-                          >
-                            <CategoryIconBadge categoryName={record.categoryName} className="h-8 w-8" iconClassName="h-[1.125rem] w-[1.125rem] [stroke-width:1.6]" />
-                            <span className="min-w-0">
-                              <span className={styles.recordTitle}>
-                                {recordTitle}
-                              </span>
-                              <span className="mt-1 block truncate text-xs text-[var(--bb-muted)]">
-                                {record.note?.trim() ? `${categoryName} · ` : ""}
-                                {getMemberDisplayName(record.actorMemberName, record.actorMemberInactive, locale)}
-                                {` · ${getLedgerDisplayName(record.ledgerName, locale)}${record.ledgerArchivedAt ? ` · ${messages.ledgers.archived}` : ""}`}
-                              </span>
-                            </span>
-                            <span className="min-w-0 text-right">
-                              <MaskedAmount
-                                className={`ios-amount ${styles.recordAmount} ${record.type === "income" ? "text-[var(--bb-income)]" : "text-[var(--bb-ink)]"
-                                  }`}
-                                hiddenClassName={`ios-amount ${styles.recordAmount} text-[var(--bb-ink)]`}
-                              >
-                                {record.type === "income" ? "+" : "-"}
-                                {formatFen(record.amountFen)}
-                              </MaskedAmount>
-                              <time
-                                className="mt-1 block whitespace-nowrap text-[11px] text-[var(--bb-muted)] sm:text-xs"
-                                dateTime={record.occurredAt.toISOString()}
-                              >
-                                {group.date
-                                  ? new Intl.DateTimeFormat(locale, {
-                                    timeZone: "Asia/Shanghai",
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  }).format(record.occurredAt)
-                                  : formatLocaleDateTime(record.occurredAt, locale)}
-                              </time>
-                            </span>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <RecordsListClient
+          activeMembers={activeMembers}
+          categories={categoryOptions}
+          groups={listGroups}
+          ledgers={view.ledgers}
+          listKey={closeHref}
+          locale={locale}
+        />
       </Reveal>
 
       {hasPreviousPage || hasNextPage ? (

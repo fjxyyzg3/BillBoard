@@ -1,6 +1,11 @@
 import { requireAppSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { getServerLocale } from "@/lib/i18n-server";
+import {
+  MAX_IMPORT_DRAFT_ID_LENGTH,
+  resolveCompletedImportBatchQuery,
+  type ImportBatchBanner,
+} from "@/lib/imports/history";
 import { resolveLedgerPageContext } from "@/lib/ledgers/server";
 import { recordAppEvent } from "@/lib/ops/record-event";
 import type { RecordAmountFilterError } from "@/lib/records/amount-filter";
@@ -134,10 +139,24 @@ export async function loadRecordsPage({ searchParams }: RecordsPageProps) {
     if (error instanceof Error && error.message === "Unauthorized") notFound();
     throw error;
   }
+  const rawImportDraft = resolvedSearchParams?.importDraft;
+  let importBatch = null;
+  if (rawImportDraft !== undefined) {
+    if (Array.isArray(rawImportDraft)) notFound();
+    const trimmedDraftId = rawImportDraft.trim();
+    if (!trimmedDraftId || trimmedDraftId.length > MAX_IMPORT_DRAFT_ID_LENGTH) notFound();
+    importBatch = await resolveCompletedImportBatchQuery(trimmedDraftId, user);
+    if (!importBatch) notFound();
+  }
   const context = { householdId: user.householdId, memberId: user.memberId, scope: view.scope };
   const currentParams = buildSearchParams(resolvedSearchParams);
   currentParams.set("ledger", ledgerId ?? "all");
   currentParams.set("entryLedger", view.entryLedgerId);
+  if (importBatch) {
+    currentParams.set("importDraft", importBatch.draftId);
+  } else {
+    currentParams.delete("importDraft");
+  }
 
   await recordAppEvent({
     eventType: AppEventType.PAGE_VIEW,
@@ -222,7 +241,7 @@ export async function loadRecordsPage({ searchParams }: RecordsPageProps) {
       : selectedRangeBounds;
 
   const searchCategoryIds = resolveSearchCategoryIds(categories, searchTerm, locale);
-  const { records, hasNextPage, summary, selectedRecord } = await queryRecordsPageWithSummary({
+  const { records, hasNextPage, summary, selectedRecord, batchActiveCount } = await queryRecordsPageWithSummary({
     householdId: user.householdId,
     ledgerId,
     actorMemberId,
@@ -234,10 +253,23 @@ export async function loadRecordsPage({ searchParams }: RecordsPageProps) {
     search: searchTerm,
     searchCategoryIds,
     amountFilter,
+    ...(importBatch ? { importBatch } : {}),
     pageSize: RECORDS_PAGE_SIZE,
     pageNumber,
     selectedRecordId,
   });
+  const importBatchBanner: ImportBatchBanner | null = importBatch
+    ? {
+        draftId: importBatch.draftId,
+        source: importBatch.source,
+        completedAt: importBatch.completedAt,
+        ledgerId: importBatch.ledgerId,
+        ledgerName: importBatch.ledgerName,
+        ledgerArchivedAt: importBatch.ledgerArchivedAt,
+        importedCount: importBatch.importedCount,
+        activeCount: batchActiveCount ?? 0,
+      }
+    : null;
   const hasPreviousPage = pageNumber > 1;
   const recordGroups = groupRecordsByDate(records, Boolean(sort));
 
@@ -262,6 +294,10 @@ export async function loadRecordsPage({ searchParams }: RecordsPageProps) {
   originalRangeParams.delete("to");
   originalRangeParams.delete("page");
   const originalRangeHref = buildRecordsHref(originalRangeParams);
+  const exitImportBatchParams = new URLSearchParams(closeParams.toString());
+  exitImportBatchParams.delete("importDraft");
+  exitImportBatchParams.delete("page");
+  const exitImportBatchHref = buildRecordsHref(exitImportBatchParams);
 
-  return { rangeOptions, selectedRange, locale, user: { householdId: user.householdId, memberId: user.memberId }, view, ledgerId, actorMemberId, queryRangeBounds, categoryOptions, householdMembers, drillDownFrom, drillDownTo, originalRangeHref, typeFilter, categoryIdFilter, searchTerm, amountFilter, amountError, summary, records, recordGroups, selectedRecordParams, hasPreviousPage, hasNextPage, pageNumber, previousPageHref, nextPageHref, selectedRecord, context, closeHref, returnTo, pageSize: RECORDS_PAGE_SIZE };
+  return { rangeOptions, selectedRange, locale, user: { householdId: user.householdId, memberId: user.memberId }, view, ledgerId, actorMemberId, queryRangeBounds, categoryOptions, householdMembers, drillDownFrom, drillDownTo, originalRangeHref, importBatchBanner, exitImportBatchHref, typeFilter, categoryIdFilter, searchTerm, amountFilter, amountError, summary, records, recordGroups, selectedRecordParams, hasPreviousPage, hasNextPage, pageNumber, previousPageHref, nextPageHref, selectedRecord, context, closeHref, returnTo, pageSize: RECORDS_PAGE_SIZE };
 }

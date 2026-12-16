@@ -1,6 +1,7 @@
 "use server";
 
 import { extractEncryption, withHouseholdEncryption } from "@/lib/encryption/request";
+import type { EncryptionInput } from "@/lib/encryption/types";
 
 import { AppEventType, TransactionType } from "@prisma/client";
 import { redirect } from "next/navigation";
@@ -8,6 +9,10 @@ import { ZodError } from "zod";
 import { requireAppSession } from "@/lib/auth/session";
 import { getMessages, getValidationMessage, parseLocale } from "@/lib/i18n";
 import { recordAppEvent } from "@/lib/ops/record-event";
+import {
+  batchUpdateTransactions,
+  type BatchUpdateTransactionsInput,
+} from "@/lib/transactions/batch-update-transactions";
 import { deleteTransaction } from "@/lib/transactions/delete-transaction";
 import { updateTransaction } from "@/lib/transactions/update-transaction";
 import { parseEntryContextFormValue } from "@/lib/transactions/entry-context";
@@ -16,6 +21,10 @@ export type RecordEditorActionState = {
   status: "idle" | "error";
   message?: string;
 };
+
+export type BatchRecordUpdateActionResult =
+  | { success: true; updatedCount: number; movedCount: number }
+  | { success: false; message: string };
 
 const defaultRecordsHref = "/records?mode=month";
 
@@ -197,6 +206,74 @@ export async function submitRecordDelete(
         error instanceof Error
           ? getValidationMessage(error.message, locale, "delete")
           : messages.actions.couldNotDelete,
+    };
+  }
+}
+
+export async function submitBatchRecordUpdate(
+  payload: BatchUpdateTransactionsInput,
+  localeInput: unknown,
+  encryption?: EncryptionInput,
+): Promise<BatchRecordUpdateActionResult> {
+  const locale = parseLocale(localeInput);
+  const messages = getMessages(locale);
+  let started = false;
+  try {
+    return await withHouseholdEncryption(encryption, async () => {
+      started = true;
+      try {
+        const user = await requireAppSession();
+        const result = await batchUpdateTransactions(payload, user);
+
+        await recordAppEvent({
+          eventType: AppEventType.TRANSACTION_UPDATED,
+          householdId: user.householdId,
+          memberId: user.memberId,
+          metadata: {
+            count: result.updatedCount,
+            ...(result.transactionType ? { transactionType: result.transactionType } : {}),
+          },
+          summary: `批量编辑 ${result.updatedCount} 笔记录`,
+        }).catch(() => undefined);
+
+        return {
+          success: true as const,
+          updatedCount: result.updatedCount,
+          movedCount: result.movedCount,
+        };
+      } catch (error) {
+        if (error instanceof Error && error.message === "Unauthorized") {
+          redirect("/login");
+        }
+
+        if (error instanceof ZodError) {
+          return {
+            success: false as const,
+            message: getValidationMessage(error.issues[0]?.message, locale, "update"),
+          };
+        }
+
+        return {
+          success: false as const,
+          message:
+            error instanceof Error
+              ? getValidationMessage(error.message, locale, "update")
+              : messages.actions.couldNotUpdate,
+        };
+      }
+    });
+  } catch (error) {
+    if (started) throw error;
+    if (error instanceof Error && error.message === "Unauthorized") {
+      redirect("/login");
+    }
+
+    return {
+      success: false as const,
+      message:
+        error instanceof Error
+          ? getValidationMessage(error.message, locale, "update")
+          : messages.actions.couldNotUpdate,
     };
   }
 }

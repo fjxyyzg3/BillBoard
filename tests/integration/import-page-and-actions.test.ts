@@ -149,6 +149,13 @@ vi.mock("@/lib/imports/drafts", () => ({
   setImportDraftRowDecisions: setImportDraftRowDecisionsMock,
 }));
 
+vi.mock("@/lib/imports/history", () => ({
+  IMPORT_PENDING_PREVIEW_LIMIT: 3,
+  MAX_IMPORT_DRAFT_ID_LENGTH: 128,
+  listPendingImportDraftPreviews: vi.fn(async () => ({ totalPendingCount: 0, drafts: [] })),
+  resolveCompletedImportBatchQuery: vi.fn(async () => null),
+}));
+
 vi.mock("@/components/records-filter-bar", () => ({
   RecordsFilterBar: () => createElement("div", { "data-testid": "records-filter-bar" }),
 }));

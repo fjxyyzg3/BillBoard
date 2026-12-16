@@ -1,6 +1,7 @@
 import { AndroidUpdateFormStatus } from "@/components/android-update-form-status";
 import { EncryptedForm } from "@/components/encrypted-form";
 import { ImportCategoryMappingForm } from "@/components/import-category-mapping-form";
+import { ImportHistoryDiscardButton } from "@/components/import-history-discard-button";
 import { ImportReviewPanel } from "@/components/import-review-panel";
 import { ImportUploadButton } from "@/components/import-upload-button";
 import { IosSelect } from "@/components/ios-select";
@@ -28,8 +29,28 @@ import type { loadImportPage } from "./loader";
 
 
 export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImportPage>> }) {
-  const { locale, summary, categories, ledgerPage, returnToRecordsHref, errorMessage, noticeMessage, shouldShowPaymentOwnerForm, shouldShowMemberMappingForm, isCompleted, members, review, mappingGroups, paymentOwnerMemberId, activeStep, steps } = data;
+  const { locale, summary, pendingPreviews, categories, ledgerPage, returnToRecordsHref, errorMessage, noticeMessage, shouldShowPaymentOwnerForm, shouldShowMemberMappingForm, isCompleted, members, displayMembers, review, mappingGroups, paymentOwnerMemberId, activeStep, steps } = data;
   const messages = getMessages(locale);
+  const completedSkippedCount = summary ? (summary.counts.completedSkipped ?? summary.counts.userSkipped) : 0;
+  const possibleDuplicateHighCount = summary ? (summary.counts.possibleDuplicateHigh ?? summary.counts.possibleDuplicate) : 0;
+  const possibleDuplicateLowCount = summary ? (summary.counts.possibleDuplicateLow ?? 0) : 0;
+  const pendingDraftPreviews = pendingPreviews ?? { totalPendingCount: 0, drafts: [] };
+  const formatDraftDate = (date: Date) =>
+    new Intl.DateTimeFormat(locale, {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(date);
+  const formatSource = (source: string) => {
+    if (source === SUI_SHOU_JI_SOURCE) return messages.import.sources.suiShouJi;
+    if (source === WECHAT_PAY_SOURCE) return messages.import.sources.wechatPay;
+    if (source === ALIPAY_SOURCE) return messages.import.sources.alipay;
+    if (source === CMB_SOURCE) return messages.import.sources.cmb;
+    return source;
+  };
 
   return (
     <section className={`${styles.workflow} space-y-5 ${summary && !isCompleted ? "pb-52 md:pb-0" : ""}`}>
@@ -41,6 +62,12 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
             href="/records/import/mappings"
           >
             {messages.import.manageMappings}
+          </Link>
+          <Link
+            className="inline-flex min-h-11 items-center rounded-xl border border-[var(--bb-warm-line)] bg-white px-3 py-2 text-sm font-medium text-[var(--bb-ink)] transition hover:bg-[var(--bb-warm-surface)]"
+            href="/records/import/history"
+          >
+            {messages.import.importHistory}
           </Link>
           <Link
             className="inline-flex min-h-11 items-center rounded-xl border border-[var(--bb-warm-line)] bg-white px-3 py-2 text-sm font-medium text-[var(--bb-ink)] transition hover:bg-[var(--bb-warm-surface)]"
@@ -85,7 +112,77 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
       ) : null}
 
       {!summary ? (
-        <EncryptedForm action={uploadImportDraft} className="ios-panel space-y-4 p-5">
+        <div className="space-y-4">
+          {pendingDraftPreviews.totalPendingCount > 0 ? (
+            <section className="ios-panel space-y-3 border-amber-200/80 bg-amber-50/40 p-4 sm:p-5" data-testid="import-pending-previews">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <h2 className="text-base font-semibold text-[var(--bb-ink)]">
+                    {messages.import.history.pendingBannerTitle(pendingDraftPreviews.totalPendingCount)}
+                  </h2>
+                  <p className="text-xs text-[var(--bb-muted)]">
+                    {messages.import.history.pendingBannerDescription}
+                  </p>
+                </div>
+                {pendingDraftPreviews.totalPendingCount > pendingDraftPreviews.drafts.length ? (
+                  <Link
+                    className="inline-flex min-h-11 items-center rounded-xl border border-[var(--bb-warm-line)] bg-white px-3 py-2 text-xs font-medium text-[var(--bb-ink)] transition hover:bg-[var(--bb-warm-surface)]"
+                    href="/records/import/history"
+                  >
+                    {messages.import.history.viewAllHistory(pendingDraftPreviews.totalPendingCount)}
+                  </Link>
+                ) : null}
+              </div>
+              <div className="space-y-2">
+                {pendingDraftPreviews.drafts.map((draft) => (
+                  <div
+                    className="min-w-0 space-y-2 rounded-2xl border border-[var(--bb-warm-line)] bg-white p-3"
+                    data-draft-id={draft.id}
+                    data-testid="import-pending-preview-item"
+                    key={draft.id}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-900">
+                          {formatSource(draft.source)}
+                        </span>
+                        <span className="truncate font-medium text-[var(--bb-ink)]" title={draft.fileName}>
+                          {draft.fileName}
+                        </span>
+                      </div>
+                      <span className="text-[var(--bb-muted)]">{formatDraftDate(draft.createdAt)}</span>
+                    </div>
+                    <p className="break-words text-xs text-[var(--bb-muted)]">
+                      {messages.import.targetLedgerLabel}: {getLedgerDisplayName(draft.ledgerName, locale)}
+                      {draft.ledgerArchivedAt ? messages.import.candidateArchivedLedger : ""} ·{" "}
+                      {messages.import.needsMappingRows} {draft.counts.needsMapping} ·{" "}
+                      {messages.import.duplicateBreakdown(draft.counts.possibleDuplicateHigh, draft.counts.possibleDuplicateLow)} ·{" "}
+                      {messages.import.readyRows} {draft.counts.importable}
+                    </p>
+                    {draft.blockedReason ? (
+                      <p className="text-xs text-amber-900">
+                        {draft.blockedReason === "INACTIVE_CREATOR"
+                          ? messages.import.inactiveCreatorNotice
+                          : messages.import.archivedLedgerNotice}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap items-start gap-2">
+                      {!draft.blockedReason ? (
+                        <Link
+                          className="inline-flex min-h-11 items-center rounded-xl bg-[var(--bb-primary)] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[var(--bb-primary-hover)]"
+                          href={`/records/import?draft=${encodeURIComponent(draft.id)}`}
+                        >
+                          {messages.import.history.continueDraft}
+                        </Link>
+                      ) : null}
+                      <ImportHistoryDiscardButton draftId={draft.id} locale={locale} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+          <EncryptedForm action={uploadImportDraft} className="ios-panel space-y-4 p-5">
           <AndroidUpdateFormStatus />
           <input name="context" type="hidden" value={JSON.stringify(ledgerPage.context)} />
           <LedgerEntrySelector locale={locale} />
@@ -146,6 +243,7 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
           </label>
           <ImportUploadButton locale={locale} />
         </EncryptedForm>
+        </div>
       ) : summary.blockedReason ? (
         <div className="ios-panel space-y-2 p-4 sm:p-5" role="status">
           <p className="font-medium text-amber-900">
@@ -168,7 +266,7 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
                 [messages.import.readyRows, summary.counts.importable],
-                [messages.import.skippedRows, summary.counts.userSkipped],
+                [messages.import.skippedRows, completedSkippedCount],
                 [messages.import.sourceDuplicateRows, summary.counts.sourceDuplicate],
                 [messages.import.invalidRows, summary.counts.invalid],
               ].map(([label, value]) => (
@@ -179,12 +277,22 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
               ))}
             </div>
           </div>
-          <Link
-            className="inline-flex rounded-full bg-[var(--bb-primary)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--bb-primary-hover)]"
-            href={`/records?ledger=${encodeURIComponent(summary.ledgerId)}`}
-          >
-            {messages.import.backToRecords}
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {summary.counts.importable > 0 ? (
+              <Link
+                className="inline-flex min-h-11 items-center rounded-full bg-[var(--bb-primary)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--bb-primary-hover)]"
+                href={`/records?mode=all&ledger=all&importDraft=${encodeURIComponent(summary.id)}`}
+              >
+                {messages.import.viewBatchRecords}
+              </Link>
+            ) : null}
+            <Link
+              className="inline-flex min-h-11 items-center rounded-full border border-[var(--bb-warm-line)] bg-white px-4 py-2 text-sm font-semibold text-[var(--bb-ink)] transition hover:bg-[var(--bb-warm-surface)]"
+              href={`/records?ledger=${encodeURIComponent(summary.ledgerId)}`}
+            >
+              {messages.import.backToRecords}
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="space-y-6" data-import-draft={summary.id}>
@@ -218,6 +326,11 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
                   <Copy aria-hidden="true" size={16} />
                   <p className="mt-2 text-xs font-medium">{messages.import.duplicateRows}</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">{summary.counts.possibleDuplicate}</p>
+                  {summary.counts.possibleDuplicate > 0 ? (
+                    <p className="mt-1 text-[11px] leading-tight opacity-85">
+                      {messages.import.duplicateBreakdown(possibleDuplicateHighCount, possibleDuplicateLowCount)}
+                    </p>
+                  ) : null}
                 </Link>
                 <div className="min-w-0 break-words rounded-2xl border border-stone-100 bg-stone-50 p-3 text-stone-700">
                   <CircleCheck aria-hidden="true" size={16} />
@@ -332,12 +445,14 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
           )}
 
           <ImportReviewPanel
-            key={`${summary.id}:${review.status}:${review.page}:${review.rows.map((row) => `${row.id}:${row.status}:${row.userDecision}:${row.categoryId}:${row.actorMemberId}:${row.createdByMemberId}`).join(",")}`}
+            key={`${summary.id}:${review.status}:${review.page}:${review.rows.map((row) => `${row.id}:${row.status}:${row.userDecision}:${row.categoryId}:${row.actorMemberId}:${row.createdByMemberId}:${row.duplicateCandidates.map((candidate) => `${candidate.id}:${candidate.confidence ?? "high"}`).join("|")}`).join(",")}`}
             draftId={summary.id}
             locale={locale}
             source={summary.source}
             rows={review.rows.map((row) => ({ ...row, occurredAt: row.occurredAt?.toISOString() ?? null }))}
             members={members}
+            allMembers={displayMembers}
+            ledgers={ledgerPage.ledgers}
             status={review.status}
             page={review.page}
             pageCount={review.pageCount}

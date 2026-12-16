@@ -3808,18 +3808,18 @@ describe("import draft services", () => {
   });
 
   it("defaults manual same-day same-amount possible duplicates to skip and honors keep on confirm", async () => {
-    const { sessionUser, husbandMember } = await createHouseholdFixture();
+    const { sessionUser, wifeMember } = await createHouseholdFixture();
     const { expenseCategory } = await getSeededCategories();
     await db.transaction.create({
       data: {
         ledgerId: sessionUser.ledgerId,
         householdId: sessionUser.householdId,
         type: TransactionType.EXPENSE,
-        actorMemberId: husbandMember.id,
-        createdByMemberId: husbandMember.id,
+        actorMemberId: wifeMember.id,
+        createdByMemberId: wifeMember.id,
         categoryId: expenseCategory.id,
         amountFen: 17600,
-        occurredAt: new Date("2026-05-06T15:30:00.000Z"),
+        occurredAt: new Date("2026-05-06T05:30:00.000Z"),
         note: "Manual dinner",
       },
     });
@@ -3970,18 +3970,18 @@ describe("import draft services", () => {
   });
 
   it("treats non-empty cross-source same-day same-amount transactions as possible duplicates", async () => {
-    const { sessionUser, husbandMember } = await createHouseholdFixture();
+    const { sessionUser, wifeMember } = await createHouseholdFixture();
     const { expenseCategory } = await getSeededCategories();
     await db.transaction.create({
       data: {
         ledgerId: sessionUser.ledgerId,
         householdId: sessionUser.householdId,
         type: TransactionType.EXPENSE,
-        actorMemberId: husbandMember.id,
-        createdByMemberId: husbandMember.id,
+        actorMemberId: wifeMember.id,
+        createdByMemberId: wifeMember.id,
         categoryId: expenseCategory.id,
         amountFen: 17600,
-        occurredAt: new Date("2026-05-06T02:30:00.000Z"),
+        occurredAt: new Date("2026-05-06T05:20:00.000Z"),
         note: "Other import lunch",
         source: "other_source",
         sourceFingerprint: "other-source-fingerprint",
@@ -4193,7 +4193,7 @@ describe("import draft services", () => {
         createdByMemberId: husbandMember.id,
         categoryId: expenseCategory.id,
         amountFen: 17600,
-        occurredAt: new Date("2026-05-06T01:30:00.000Z"),
+        occurredAt: new Date("2026-05-06T05:20:00.000Z"),
         note: "Manual lunch",
       },
     });
@@ -4512,18 +4512,18 @@ describe("import draft services", () => {
   });
 
   it("does not allow a row decision through a different draft id in the same household", async () => {
-    const { sessionUser, husbandMember } = await createHouseholdFixture();
+    const { sessionUser, wifeMember } = await createHouseholdFixture();
     const { expenseCategory } = await getSeededCategories();
     await db.transaction.create({
       data: {
         ledgerId: sessionUser.ledgerId,
         householdId: sessionUser.householdId,
         type: TransactionType.EXPENSE,
-        actorMemberId: husbandMember.id,
-        createdByMemberId: husbandMember.id,
+        actorMemberId: wifeMember.id,
+        createdByMemberId: wifeMember.id,
         categoryId: expenseCategory.id,
         amountFen: 17600,
-        occurredAt: new Date("2026-05-06T01:30:00.000Z"),
+        occurredAt: new Date("2026-05-06T05:20:00.000Z"),
         note: "Manual lunch",
       },
     });

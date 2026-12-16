@@ -23,6 +23,8 @@ export type RecordExportActiveFilters = {
   categoryLabel?: string;
   search?: string;
   amountFilter?: RecordAmountFilter;
+  importDraftId?: string;
+  importDraftLabel?: string;
 };
 
 type Props = {
@@ -56,6 +58,7 @@ function getFilterSignature(filters?: RecordExportActiveFilters) {
     categoryId: filters.categoryId ?? null,
     search: filters.search ?? null,
     amountFilter: filters.amountFilter ?? null,
+    importDraftId: filters.importDraftId ?? null,
   });
 }
 
@@ -77,7 +80,8 @@ export function RecordExport({
       activeFilters.type ||
       activeFilters.categoryId ||
       activeFilters.search ||
-      activeFilters.amountFilter
+      activeFilters.amountFilter ||
+      activeFilters.importDraftId
     ),
   );
   const filterSignature = getFilterSignature(activeFilters);
@@ -122,6 +126,7 @@ export function RecordExport({
   }
 
   const filterChips = hasDetailFilters && activeFilters ? [
+    ...(activeFilters.importDraftId ? [{ key: "importDraft", text: activeFilters.importDraftLabel ?? activeFilters.importDraftId }] : []),
     ...(activeFilters.search ? [{ key: "search", text: `${messages.common.search}: ${activeFilters.search}` }] : []),
     ...(activeFilters.type ? [{ key: "type", text: `${messages.common.type}: ${activeFilters.type === "income" ? labels.income : labels.expense}` }] : []),
     ...(activeFilters.categoryId ? [{ key: "category", text: `${messages.common.category}: ${activeFilters.categoryLabel ?? activeFilters.categoryId}` }] : []),
@@ -148,6 +153,7 @@ export function RecordExport({
             ...(activeFilters.categoryId ? { categoryId: activeFilters.categoryId } : {}),
             ...(activeFilters.search ? { search: activeFilters.search } : {}),
             ...(activeFilters.amountFilter ? { amountFilter: activeFilters.amountFilter } : {}),
+            ...(activeFilters.importDraftId ? { importDraftId: activeFilters.importDraftId } : {}),
           }
         : undefined;
       const response = await fetch("/api/records/export", {

@@ -20,6 +20,7 @@ vi.mock("@/app/(app)/home/loader", () => ({ loadHomePage: loadPage }));
 vi.mock("@/app/(app)/add/loader", () => ({ loadAddPage: loadPage }));
 vi.mock("@/app/(app)/records/loader", () => ({ loadRecordsPage: loadPage }));
 vi.mock("@/app/(app)/records/import/loader", () => ({ loadImportPage: loadPage }));
+vi.mock("@/app/(app)/records/import/history/loader", () => ({ loadImportHistoryPage: loadPage }));
 vi.mock("@/app/(app)/records/import/mappings/loader", () => ({ loadMappingsPage: loadPage }));
 vi.mock("@/app/(app)/ledgers/loader", () => ({ loadLedgersPage: loadPage }));
 
@@ -37,7 +38,7 @@ describe("encrypted application entry", () => {
 
   it("independently guards parallel page children before any financial loader runs", async () => {
     status.mockResolvedValue({ mode: "ENCRYPTED", revision: 7, generation: "generation-1", keyVersion: 1, isOwner: true, operation: null });
-    const pages = [await import("@/app/(app)/home/page"), await import("@/app/(app)/add/page"), await import("@/app/(app)/records/page"), await import("@/app/(app)/records/import/page"), await import("@/app/(app)/records/import/mappings/page"), await import("@/app/(app)/ledgers/page")];
+    const pages = [await import("@/app/(app)/home/page"), await import("@/app/(app)/add/page"), await import("@/app/(app)/records/page"), await import("@/app/(app)/records/import/page"), await import("@/app/(app)/records/import/history/page"), await import("@/app/(app)/records/import/mappings/page"), await import("@/app/(app)/ledgers/page")];
     for (const pageModule of pages) expect(await pageModule.default({})).toBeNull();
     expect(loadPage).not.toHaveBeenCalled();
   });

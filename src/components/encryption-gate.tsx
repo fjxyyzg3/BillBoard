@@ -19,6 +19,7 @@ const AddView = lazy(() => import("@/app/(app)/add/view").then((module) => ({ de
 const RecordsView = lazy(() => import("@/app/(app)/records/view").then((module) => ({ default: module.RecordsView })));
 const ReconciliationView = lazy(() => import("@/app/(app)/records/reconcile/view").then((module) => ({ default: module.ReconciliationView })));
 const ImportView = lazy(() => import("@/app/(app)/records/import/view").then((module) => ({ default: module.ImportView })));
+const ImportHistoryView = lazy(() => import("@/app/(app)/records/import/history/view").then((module) => ({ default: module.ImportHistoryView })));
 const MappingsView = lazy(() => import("@/app/(app)/records/import/mappings/view").then((module) => ({ default: module.MappingsView })));
 const LedgersView = lazy(() => import("@/app/(app)/ledgers/view").then((module) => ({ default: module.LedgersView })));
 
@@ -29,6 +30,7 @@ function PageView({ model }: { model: Model }): ReactNode {
     case "records": return <RecordsView data={model.data as Parameters<typeof RecordsView>[0]["data"]} />;
     case "reconciliation": return <ReconciliationView data={model.data as Parameters<typeof ReconciliationView>[0]["data"]} />;
     case "import": return <ImportView data={model.data as Parameters<typeof ImportView>[0]["data"]} />;
+    case "importHistory": return <ImportHistoryView data={model.data as Parameters<typeof ImportHistoryView>[0]["data"]} />;
     case "mappings": return <MappingsView data={model.data as Parameters<typeof MappingsView>[0]["data"]} />;
     case "ledgers": return <LedgersView data={model.data as Parameters<typeof LedgersView>[0]["data"]} />;
   }
@@ -43,7 +45,7 @@ function GateBody({ locale }: { locale: Locale }) {
   const [input, setInput] = useState("");
   const [remember, setRemember] = useState(true);
   const [retry, setRetry] = useState(0);
-  const [state, setState] = useState<{ key: string; context?: string; model?: Model; error?: boolean; storageUnavailable?: boolean }>({ key: "" });
+  const [state, setState] = useState<{ key: string; context?: string; model?: Model; error?: boolean; notFound?: boolean; storageUnavailable?: boolean }>({ key: "" });
   const page = householdPages[path];
   const context = `${encryptionIdentityKey(identity)}:${status.revision}`;
   const key = `${path}?${params}:${status.revision}:${retry}`;
@@ -58,6 +60,12 @@ function GateBody({ locale }: { locale: Locale }) {
         const response = await encryptedJsonFetch("/api/household/view", { page, search: params }, controller.signal);
         if (!response.ok) {
           const failure = await response.json().catch(() => null);
+          if (response.status === 404 || failure?.error === "not_found") {
+            if (!controller.signal.aborted && generation === encryptionClientGeneration()) {
+              setState({ key, context, notFound: true });
+            }
+            return;
+          }
           if (["ENCRYPTION_INVALID", "ENCRYPTION_REQUIRED"].includes(failure?.error)) {
             if (!controller.signal.aborted && generation === encryptionClientGeneration()) {
               setState({ key, error: true });
@@ -76,6 +84,20 @@ function GateBody({ locale }: { locale: Locale }) {
     return () => controller.abort();
   }, [ready, needsCode, code, page, params, key, context, identity, status]);
 
+  if (ready && (!needsCode || code) && state.context === context && state.notFound && state.key === key) {
+    return (
+      <main className="mx-auto max-w-lg space-y-4 px-4 py-10" data-testid="household-encryption-not-found">
+        <h1 className="text-2xl font-semibold text-[var(--bb-ink)]">{labels.notFoundTitle}</h1>
+        <p className="text-sm leading-6 text-[var(--bb-muted)]">{labels.notFoundDescription}</p>
+        <Link
+          className="inline-flex min-h-11 items-center rounded-xl bg-[var(--bb-primary)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--bb-primary-hover)]"
+          href="/records"
+        >
+          {labels.backToRecords}
+        </Link>
+      </main>
+    );
+  }
   if (ready && (!needsCode || code) && state.context === context && state.model) {
     const loading = <p className="text-sm text-[var(--bb-muted)]" role="status">{labels.loading}</p>;
     return <AppShellView {...state.model.shell}><Suspense fallback={loading}>{state.key === key ? <PageView model={state.model} /> : loading}</Suspense></AppShellView>;

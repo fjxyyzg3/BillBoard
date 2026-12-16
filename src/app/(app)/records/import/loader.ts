@@ -12,6 +12,10 @@ import { getMessages } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n-server";
 import { getImportDraftSummary } from "@/lib/imports/drafts";
 import {
+  IMPORT_PENDING_PREVIEW_LIMIT,
+  listPendingImportDraftPreviews,
+} from "@/lib/imports/history";
+import {
   ALIPAY_SOURCE,
   WECHAT_PAY_SOURCE
 } from "@/lib/imports/types";
@@ -32,6 +36,12 @@ type CategoryOption = {
 type MemberOption = {
   id: string;
   memberName: string;
+};
+
+type DisplayMemberOption = {
+  id: string;
+  memberName: string;
+  isFormer: boolean;
 };
 
 function readParam(
@@ -66,16 +76,23 @@ export async function loadImportPage({ searchParams }: ImportPageProps) {
       : null;
   const noticeMessage =
     notice === "IMPORT_DRAFT_CHANGED" ? messages.import.draftChangedNotice : null;
-  const [summary, categories] = draftId
-    ? await Promise.all([
-      getImportDraftSummary(draftId, sessionUser),
-      db.category.findMany({
-        where: { isActive: true },
-        orderBy: [{ type: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, type: true },
-      }) as Promise<CategoryOption[]>,
-    ])
-    : [null, [] as CategoryOption[]];
+  const [summary, categories, pendingPreviews] = draftId
+    ? [
+      ...(await Promise.all([
+        getImportDraftSummary(draftId, sessionUser),
+        db.category.findMany({
+          where: { isActive: true },
+          orderBy: [{ type: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, type: true },
+        }) as Promise<CategoryOption[]>,
+      ])),
+      { totalPendingCount: 0, drafts: [] },
+    ]
+    : [
+      null,
+      [] as CategoryOption[],
+      await listPendingImportDraftPreviews(sessionUser, IMPORT_PENDING_PREVIEW_LIMIT),
+    ];
   const hasPaymentOwnerRows =
     summary?.rows.some(
       (row) =>
@@ -92,13 +109,30 @@ export async function loadImportPage({ searchParams }: ImportPageProps) {
   const shouldShowMemberMappingForm =
     summary?.status === ImportDraftStatus.PENDING && !summary.blockedReason && summary.memberMappings.length > 0;
   const isCompleted = summary?.status === ImportDraftStatus.COMPLETED;
-  const members = summary?.status === ImportDraftStatus.PENDING
-    ? await db.householdMember.findMany({
-      where: { householdId: sessionUser.householdId, leftAt: null, user: { status: "ACTIVE" } },
-      orderBy: { joinedAt: "asc" },
-      select: { id: true, memberName: true },
-    }) as MemberOption[]
-    : [];
+  const [members, allMembers] = summary?.status === ImportDraftStatus.PENDING
+    ? await Promise.all([
+      db.householdMember.findMany({
+        where: { householdId: sessionUser.householdId, leftAt: null, user: { status: "ACTIVE" } },
+        orderBy: { joinedAt: "asc" },
+        select: { id: true, memberName: true },
+      }) as Promise<MemberOption[]>,
+      db.householdMember.findMany({
+        where: { householdId: sessionUser.householdId },
+        orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
+        select: { id: true, memberName: true, leftAt: true, user: { select: { status: true } } },
+      }) as Promise<Array<{
+        id: string;
+        memberName: string;
+        leftAt?: Date | null;
+        user?: { status: string };
+      }>>,
+    ])
+    : [[] as MemberOption[], []];
+  const displayMembers: DisplayMemberOption[] = allMembers.map((member) => ({
+    id: member.id,
+    memberName: member.memberName,
+    isFormer: Boolean(member.leftAt) || Boolean(member.user && member.user.status !== "ACTIVE"),
+  }));
   const review = getImportReviewPage(
     summary?.rows ?? [],
     readParam(resolvedSearchParams, "status"),
@@ -130,5 +164,5 @@ export async function loadImportPage({ searchParams }: ImportPageProps) {
     messages.ui.importStepComplete,
   ];
 
-  return { locale, summary: summary ? { id: summary.id, source: summary.source, status: summary.status, blockedReason: summary.blockedReason, counts: summary.counts, fileName: summary.fileName, ledgerId: summary.ledgerId, ledgerName: summary.ledgerName, hasUnresolvedMemberMappings: summary.hasUnresolvedMemberMappings, memberMappings: summary.memberMappings } : null, categories, ledgerPage, returnToRecordsHref, errorMessage, noticeMessage, shouldShowPaymentOwnerForm, shouldShowMemberMappingForm, isCompleted, members, review, mappingGroups, paymentOwnerMemberId, activeStep, steps };
+  return { locale, summary: summary ? { id: summary.id, source: summary.source, status: summary.status, blockedReason: summary.blockedReason, completedAt: summary.completedAt ?? null, counts: summary.counts, fileName: summary.fileName, ledgerId: summary.ledgerId, ledgerName: summary.ledgerName, hasUnresolvedMemberMappings: summary.hasUnresolvedMemberMappings, memberMappings: summary.memberMappings } : null, pendingPreviews, categories, ledgerPage, returnToRecordsHref, errorMessage, noticeMessage, shouldShowPaymentOwnerForm, shouldShowMemberMappingForm, isCompleted, members, displayMembers, review, mappingGroups, paymentOwnerMemberId, activeStep, steps };
 }

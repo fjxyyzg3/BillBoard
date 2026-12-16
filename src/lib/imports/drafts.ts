@@ -12,9 +12,11 @@ import {
 } from "@prisma/client";
 
 import { type HouseholdSession, resolveHouseholdContext } from "@/lib/auth/household-context";
-import { db } from "@/lib/db";
+import { db, physicalDb } from "@/lib/db";
+import { bulkReplace, encryptionDatabase } from "@/lib/encryption/database";
 import { collectImportSourceAmounts, collectWechatLegacyAmounts, scanImportTransactions, shanghaiFinancialDate } from "@/lib/encryption/financial-queries";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
+import { encryptRow } from "@/lib/encryption/protected-models";
+import { getEncryptionContext, isEncryptedRequest } from "@/lib/encryption/request-context";
 import { acquireResourceLease, assertResourceLease, ResourceBusyError, runWithResourceLease, withResourceLease, type ResourceLease } from "@/lib/resources/admission";
 import { recordLedgerAudit } from "@/lib/transactions/audit";
 import { entryContextSchema, type EntryContext } from "@/lib/transactions/entry-context";
@@ -24,6 +26,17 @@ import {
   classifyCmbRefundHistory,
   type CmbRefundHistoryOutcome,
 } from "@/lib/imports/cmb-refund-history";
+import {
+  buildImportRowDedupeText,
+  defaultDecisionForDuplicateCandidates,
+  getDuplicateCandidatesConfidence,
+  recomputeCandidatesForActorMember,
+  resolveRecomputedPossibleDuplicateDecision,
+  scoreCrossSourceCandidates,
+  toDuplicateCandidates,
+  type DuplicateCandidate,
+  type DuplicateCandidateSourceRecord,
+} from "@/lib/imports/cross-source-dedupe";
 import {
   normalizeImportedMemberName,
   resolveImportedMember,
@@ -65,14 +78,7 @@ type ImportDraftMemberMappingInput = {
   memberId: string;
 };
 
-type DuplicateCandidate = {
-  amountFen: number;
-  categoryId: string;
-  id: string;
-  occurredAt: string;
-  source: string | null;
-  type: TransactionType;
-};
+export type { DuplicateCandidate };
 
 export type ImportDraftRowSummary = {
   actorFallbackApplied: boolean;
@@ -127,11 +133,15 @@ type ImportDraftMemberMappingSummary = {
 
 type ImportDraftSummary = {
   blockedReason: "INACTIVE_CREATOR" | "ARCHIVED_LEDGER" | null;
+  completedAt: Date | null;
   counts: {
+    completedSkipped: number;
     importable: number;
     invalid: number;
     needsMapping: number;
     possibleDuplicate: number;
+    possibleDuplicateHigh: number;
+    possibleDuplicateLow: number;
     ready: number;
     sourceDuplicate: number;
     total: number;
@@ -238,10 +248,6 @@ function hasDuplicateCandidates(value: Prisma.JsonValue | null): boolean {
   return Array.isArray(value) && value.length > 0;
 }
 
-function toDuplicateCandidates(value: Prisma.JsonValue | null): DuplicateCandidate[] {
-  return Array.isArray(value) ? (value as DuplicateCandidate[]) : [];
-}
-
 function shanghaiDayBounds(occurredDate: string) {
   const start = new Date(`${occurredDate}T00:00:00+08:00`);
   const nextStart = new Date(start.getTime() + 24 * 60 * 60 * 1000);
@@ -253,8 +259,12 @@ function rowStatusCount(rows: ImportDraftRowSummary[], status: ImportDraftRowSta
   return rows.filter((row) => row.status === status).length;
 }
 
-function possibleDuplicateLookupKey(occurredDate: string, amountFen: number) {
-  return `${occurredDate}\u0000${amountFen}`;
+function possibleDuplicateLookupKey(
+  occurredDate: string,
+  amountFen: number,
+  type: TransactionType,
+) {
+  return `${occurredDate}\u0000${amountFen}\u0000${type}`;
 }
 
 function isImportableRow(row: Pick<ImportDraftRowSummary, "status" | "userDecision">) {
@@ -423,6 +433,7 @@ async function insertImportTransactions(
 
 function buildSummary(draft: {
   blockedReason: ImportDraftSummary["blockedReason"];
+  completedAt: Date | null;
   createdAt: Date;
   fileName: string;
   id: string;
@@ -538,17 +549,33 @@ function buildSummary(draft: {
     a.externalName.localeCompare(b.externalName),
   );
 
+  const possibleDuplicateRows = rows.filter(
+    (row) => row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE,
+  );
+  const possibleDuplicateLow = possibleDuplicateRows.filter(
+    (row) => getDuplicateCandidatesConfidence(row.duplicateCandidates) === "low",
+  ).length;
+  const possibleDuplicateHigh = possibleDuplicateRows.length - possibleDuplicateLow;
+  const userSkipped = rowStatusCount(rows, ImportDraftRowStatus.USER_SKIPPED);
+  const unimportedPossibleDuplicate = possibleDuplicateRows.filter(
+    (row) => row.userDecision === ImportRowDecision.SKIP,
+  ).length;
+
   return {
     blockedReason: draft.blockedReason,
+    completedAt: draft.completedAt,
     counts: {
+      completedSkipped: userSkipped + unimportedPossibleDuplicate,
       importable: rows.filter(isImportableRow).length,
       invalid: rowStatusCount(rows, ImportDraftRowStatus.INVALID),
       needsMapping: rowStatusCount(rows, ImportDraftRowStatus.NEEDS_MAPPING),
-      possibleDuplicate: rowStatusCount(rows, ImportDraftRowStatus.POSSIBLE_DUPLICATE),
+      possibleDuplicate: possibleDuplicateRows.length,
+      possibleDuplicateHigh,
+      possibleDuplicateLow,
       ready: rowStatusCount(rows, ImportDraftRowStatus.READY),
       sourceDuplicate: rowStatusCount(rows, ImportDraftRowStatus.SOURCE_DUPLICATE),
       total: rows.length,
-      userSkipped: rowStatusCount(rows, ImportDraftRowStatus.USER_SKIPPED),
+      userSkipped,
     },
     createdAt: draft.createdAt,
     fileName: draft.fileName,
@@ -861,55 +888,51 @@ function classifyWechatRefundHistory(input: {
   return "MANUAL_ADJUSTMENT";
 }
 
-function toDuplicateCandidate(transaction: {
-  amountFen: number;
-  categoryId: string;
-  id: string;
-  occurredAt: Date;
-  source: string | null;
-  type: TransactionType;
-}): DuplicateCandidate {
-  return {
-    amountFen: transaction.amountFen,
-    categoryId: transaction.categoryId,
-    id: transaction.id,
-    occurredAt: transaction.occurredAt.toISOString(),
-    source: transaction.source,
-    type: transaction.type,
-  };
-}
-
 async function findPossibleDuplicateCandidatesByKey(input: {
   householdId: string;
   rows: ParsedImportRow[];
   source: ImportSource;
 }) {
-  const amountsByDate = new Map<string, Set<number>>();
-  const candidatesByKey = new Map<string, DuplicateCandidate[]>();
+  const amountsByDate = new Map<string, { amounts: Set<number>; types: Set<TransactionType> }>();
+  const candidatesByKey = new Map<string, DuplicateCandidateSourceRecord[]>();
 
   for (const row of input.rows) {
-    const amounts = amountsByDate.get(row.occurredAtDate) ?? new Set<number>();
+    const entry = amountsByDate.get(row.occurredAtDate) ?? {
+      amounts: new Set<number>(),
+      types: new Set<TransactionType>(),
+    };
 
-    amounts.add(row.amountFen);
-    amountsByDate.set(row.occurredAtDate, amounts);
+    entry.amounts.add(row.amountFen);
+    entry.types.add(row.transactionType);
+    amountsByDate.set(row.occurredAtDate, entry);
   }
   if (amountsByDate.size === 0) return candidatesByKey;
 
   if (isEncryptedRequest()) {
     for await (const transaction of scanImportTransactions(db, { householdId: input.householdId, excludeDeleted: true })) {
       const occurredDate = shanghaiFinancialDate(transaction.occurredAt);
-      if (transaction.source === input.source || !amountsByDate.get(occurredDate)?.has(transaction.amountFen)) continue;
-      const key = possibleDuplicateLookupKey(occurredDate, transaction.amountFen);
+      const entry = amountsByDate.get(occurredDate);
+      if (
+        transaction.source === input.source ||
+        !entry?.amounts.has(transaction.amountFen) ||
+        !entry.types.has(transaction.type)
+      ) {
+        continue;
+      }
+      const key = possibleDuplicateLookupKey(occurredDate, transaction.amountFen, transaction.type);
       const candidates = candidatesByKey.get(key) ?? [];
-      candidates.push(toDuplicateCandidate(transaction));
+      candidates.push(transaction);
       candidatesByKey.set(key, candidates);
     }
-    for (const candidates of candidatesByKey.values()) candidates.sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt));
+    for (const candidates of candidatesByKey.values()) {
+      candidates.sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
+    }
     return candidatesByKey;
   }
 
-  for (const [occurredDate, amounts] of amountsByDate) {
+  for (const [occurredDate, { amounts, types }] of amountsByDate) {
     const { nextStart, start } = shanghaiDayBounds(occurredDate);
+    const typeList = Array.from(types);
 
     for (const amountChunk of chunkArray(Array.from(amounts), possibleDuplicateLookupChunkSize)) {
       const transactions = await db.transaction.findMany({
@@ -921,13 +944,17 @@ async function findPossibleDuplicateCandidatesByKey(input: {
             gte: start,
             lt: nextStart,
           },
+          type: { in: typeList },
           OR: [{ source: null }, { source: { not: input.source } }],
         },
         orderBy: { occurredAt: "asc" },
         select: {
+          actorMemberId: true,
           amountFen: true,
           categoryId: true,
           id: true,
+          ledgerId: true,
+          note: true,
           occurredAt: true,
           source: true,
           type: true,
@@ -935,10 +962,10 @@ async function findPossibleDuplicateCandidatesByKey(input: {
       });
 
       for (const transaction of transactions) {
-        const key = possibleDuplicateLookupKey(occurredDate, transaction.amountFen);
+        const key = possibleDuplicateLookupKey(occurredDate, transaction.amountFen, transaction.type);
         const candidates = candidatesByKey.get(key) ?? [];
 
-        candidates.push(toDuplicateCandidate(transaction));
+        candidates.push(transaction);
         candidatesByKey.set(key, candidates);
       }
     }
@@ -1009,7 +1036,7 @@ function buildParsedRowCreateInput(input: {
   categoryId: string | null | undefined;
   cmbHistoryOutcome: CmbRefundHistoryOutcome;
   currentMemberId: string;
-  duplicateCandidates: DuplicateCandidate[];
+  duplicateCandidates: DuplicateCandidateSourceRecord[];
   existingSourceAmountFen: number | undefined;
   existingWechatLegacyAmounts: number[];
   mappingByExternalName: Map<string, string>;
@@ -1026,6 +1053,15 @@ function buildParsedRowCreateInput(input: {
     input.mappingByExternalName,
     input.currentMemberId,
   );
+  const scoredDuplicateCandidates = scoreCrossSourceCandidates({
+    rowSource: input.source,
+    rowType: input.row.transactionType,
+    rowOccurredAt: input.row.occurredAt,
+    rowActorMemberId: actor.memberId,
+    rowText: buildImportRowDedupeText(input.row),
+    rowPaymentChannelHint: input.row.paymentChannelHint,
+    candidates: input.duplicateCandidates,
+  });
   const hasStableSourceDuplicate = input.existingSourceAmountFen !== undefined;
   const matchingLegacyAmounts = matchingWechatLegacyAmounts(
     input.row,
@@ -1062,16 +1098,16 @@ function buildParsedRowCreateInput(input: {
     : isFirstFullRefund || isWechatManualOutcome || requiresCmbManualAdjustment || input.row.defaultSkipReason || input.categoryId === null
       ? ImportDraftRowStatus.USER_SKIPPED
     : input.categoryId
-      ? input.duplicateCandidates.length > 0
+      ? scoredDuplicateCandidates.length > 0
         ? ImportDraftRowStatus.POSSIBLE_DUPLICATE
         : ImportDraftRowStatus.READY
       : ImportDraftRowStatus.NEEDS_MAPPING;
   const userDecision =
-    isSourceDuplicate ||
-    status === ImportDraftRowStatus.POSSIBLE_DUPLICATE ||
-    status === ImportDraftRowStatus.USER_SKIPPED
+    isSourceDuplicate || status === ImportDraftRowStatus.USER_SKIPPED
       ? ImportRowDecision.SKIP
-      : ImportRowDecision.KEEP;
+      : status === ImportDraftRowStatus.POSSIBLE_DUPLICATE
+        ? defaultDecisionForDuplicateCandidates(scoredDuplicateCandidates)
+        : ImportRowDecision.KEEP;
   const skipReason = requiresCmbManualAdjustment && !isSourceDuplicate
     ? input.cmbHistoryOutcome === "MANUAL_ADJUSTMENT"
       ? CMB_REFUND_REQUIRES_MANUAL_ADJUSTMENT
@@ -1099,7 +1135,7 @@ function buildParsedRowCreateInput(input: {
     createdByMemberId: createdBy.memberId,
     creatorExternalName: createdBy.externalName,
     creatorFallbackApplied: createdBy.fallbackApplied,
-    duplicateCandidates: input.duplicateCandidates,
+    duplicateCandidates: scoredDuplicateCandidates,
     mappingKey: input.row.mappingKey,
     note: input.row.note,
     occurredAt: input.row.occurredAt,
@@ -1299,7 +1335,7 @@ async function createAdmittedImportDraft(input: CreateImportDraftInput, lease: R
   for (const [index, row] of parsedWorkbook.rows.entries()) {
     const duplicateCandidates =
       possibleDuplicateCandidatesByKey.get(
-        possibleDuplicateLookupKey(row.occurredAtDate, row.amountFen),
+        possibleDuplicateLookupKey(row.occurredAtDate, row.amountFen, row.transactionType),
       ) ?? [];
 
     parsedRowCreateInputs.push(
@@ -1388,6 +1424,83 @@ export async function createAlipayImportDraft(input: {
 
 const paymentImportSources = [WECHAT_PAY_SOURCE, ALIPAY_SOURCE] as const;
 
+async function recomputeDraftDuplicatesAfterActorChange(input: {
+  physical: Prisma.TransactionClient;
+  tx: Prisma.TransactionClient;
+  householdId: string;
+  draftId: string;
+  draftLedgerId: string;
+  draftSource: ImportSource;
+  previousActorByRowId: Map<string, string | null>;
+  changedRowIds: string[];
+}) {
+  if (input.changedRowIds.length === 0) return;
+
+  const encContext = getEncryptionContext();
+  const encrypted = encContext?.mode === "ENCRYPTED";
+  const now = new Date();
+
+  for (const idChunk of chunkArray(input.changedRowIds, confirmImportChunkSize)) {
+    const rows = await input.tx.importDraftRow.findMany({
+      where: { draftId: input.draftId, id: { in: idChunk } },
+      orderBy: { id: "asc" },
+    });
+
+    const replacements: Array<Record<string, unknown>> = [];
+    for (const row of rows) {
+      if (isProtectedRefundReason(row.skipReason)) continue;
+      const previousActor = input.previousActorByRowId.get(row.id);
+      if (previousActor === row.actorMemberId) continue;
+      const oldCandidates = toDuplicateCandidates(row.duplicateCandidates);
+      if (oldCandidates.length === 0) continue;
+
+      const newCandidates = recomputeCandidatesForActorMember({
+        candidates: oldCandidates,
+        rowSource: input.draftSource,
+        rowOccurredAt: row.occurredAt,
+        rowActorMemberId: row.actorMemberId,
+        rowText: buildImportRowDedupeText(row),
+      });
+      const nextDecision =
+        row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE
+          ? resolveRecomputedPossibleDuplicateDecision({
+              currentDecision: row.userDecision,
+              oldCandidates,
+              newCandidates,
+            })
+          : row.userDecision;
+
+      const updatedRow: Record<string, unknown> = {
+        ...row,
+        duplicateCandidates: newCandidates,
+        userDecision: nextDecision,
+        updatedAt: now,
+      };
+      replacements.push(
+        encrypted
+          ? await encryptRow(
+              "importDraftRow",
+              updatedRow,
+              encContext!.ring!,
+              input.householdId,
+              "",
+              input.draftLedgerId,
+            )
+          : updatedRow,
+      );
+    }
+
+    if (replacements.length > 0) {
+      await bulkReplace(
+        input.physical,
+        "importDraftRow",
+        replacements,
+        encrypted ? undefined : ["duplicateCandidates", "userDecision", "updatedAt"],
+      );
+    }
+  }
+}
+
 export async function saveImportDraftMemberMappings(
   draftId: string,
   mappings: ImportDraftMemberMappingInput[],
@@ -1400,7 +1513,8 @@ export async function saveImportDraftMemberMappings(
     return;
   }
 
-  await db.$transaction(async (tx) => {
+  await physicalDb.$transaction(async (physical) => {
+    const tx = encryptionDatabase(physical, true);
     await authorizeDraftMutation(tx, draftId, sessionUser);
     const lockedDraftRows = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id"
@@ -1421,6 +1535,7 @@ export async function saveImportDraftMemberMappings(
       },
       select: {
         id: true,
+        ledgerId: true,
         source: true,
         status: true,
       },
@@ -1448,6 +1563,52 @@ export async function saveImportDraftMemberMappings(
 
     if (memberIds.some((memberId) => !validMemberIds.has(memberId))) {
       throw new Error("Member not found");
+    }
+
+    const externalNames = normalizedMappings.map((mapping) => mapping.externalName);
+    const previousActorByRowId = new Map<string, string | null>();
+    const mappingTargetByExternalName = new Map(
+      normalizedMappings.map((mapping) => [mapping.externalName, mapping.memberId]),
+    );
+    const candidateRowIds: string[] = [];
+
+    let afterRowId: string | undefined;
+    while (true) {
+      const chunk = await tx.importDraftRow.findMany({
+        where: {
+          draftId: draft.id,
+          status: {
+            notIn: [
+              ImportDraftRowStatus.INVALID,
+              ImportDraftRowStatus.SOURCE_DUPLICATE,
+            ],
+          },
+          ...(afterRowId ? { id: { gt: afterRowId } } : {}),
+        },
+        orderBy: { id: "asc" },
+        take: confirmImportChunkSize,
+        select: {
+          id: true,
+          actorExternalName: true,
+          actorMemberId: true,
+          duplicateCandidates: true,
+          skipReason: true,
+        },
+      });
+      for (const row of chunk) {
+        if (
+          row.actorExternalName &&
+          externalNames.includes(row.actorExternalName) &&
+          !isProtectedRefundReason(row.skipReason) &&
+          hasDuplicateCandidates(row.duplicateCandidates) &&
+          mappingTargetByExternalName.get(row.actorExternalName) !== row.actorMemberId
+        ) {
+          previousActorByRowId.set(row.id, row.actorMemberId);
+          candidateRowIds.push(row.id);
+        }
+      }
+      if (chunk.length < confirmImportChunkSize) break;
+      afterRowId = chunk[chunk.length - 1]!.id;
     }
 
     for (const mapping of normalizedMappings) {
@@ -1504,7 +1665,19 @@ export async function saveImportDraftMemberMappings(
         },
       });
     }
-  });
+
+    await recomputeDraftDuplicatesAfterActorChange({
+      physical,
+      tx,
+      householdId: sessionUser.householdId,
+      draftId: draft.id,
+      draftLedgerId: draft.ledgerId,
+      draftSource: draft.source as ImportSource,
+      previousActorByRowId,
+      changedRowIds: candidateRowIds,
+    });
+    await authorizeDraftMutation(tx, draftId, sessionUser);
+  }, { maxWait: 10_000, timeout: 120_000 });
 }
 
 export async function savePaymentImportDraftOwnerMember(
@@ -1514,7 +1687,8 @@ export async function savePaymentImportDraftOwnerMember(
 ) {
   await requireHouseholdMember(sessionUser);
 
-  await db.$transaction(async (tx) => {
+  await physicalDb.$transaction(async (physical) => {
+    const tx = encryptionDatabase(physical, true);
     await authorizeDraftMutation(tx, draftId, sessionUser);
     const lockedDraftRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id"
@@ -1535,7 +1709,7 @@ export async function savePaymentImportDraftOwnerMember(
           id: draftId,
           source: { in: [...paymentImportSources] },
         },
-        select: { id: true, status: true },
+        select: { id: true, ledgerId: true, source: true, status: true },
       }),
       tx.householdMember.findFirst({
         where: {
@@ -1560,6 +1734,50 @@ export async function savePaymentImportDraftOwnerMember(
       throw new Error("Import draft is already completed");
     }
 
+    const previousActorByRowId = new Map<string, string | null>();
+    const candidateRowIds: string[] = [];
+    const ignoredCategoryRowIds: string[] = [];
+
+    let afterRowId: string | undefined;
+    while (true) {
+      const chunk = await tx.importDraftRow.findMany({
+        where: {
+          draftId: draft.id,
+          status: {
+            notIn: [
+              ImportDraftRowStatus.INVALID,
+              ImportDraftRowStatus.SOURCE_DUPLICATE,
+            ],
+          },
+          ...(afterRowId ? { id: { gt: afterRowId } } : {}),
+        },
+        orderBy: { id: "asc" },
+        take: confirmImportChunkSize,
+        select: {
+          id: true,
+          actorMemberId: true,
+          duplicateCandidates: true,
+          skipReason: true,
+          status: true,
+        },
+      });
+      for (const row of chunk) {
+        const isIgnoredCategory =
+          row.status === ImportDraftRowStatus.USER_SKIPPED &&
+          row.skipReason === CATEGORY_MAPPING_IGNORED;
+        const isParticipating =
+          row.status !== ImportDraftRowStatus.USER_SKIPPED || isIgnoredCategory;
+        if (!isParticipating || isProtectedRefundReason(row.skipReason)) continue;
+        if (isIgnoredCategory) ignoredCategoryRowIds.push(row.id);
+        if (row.actorMemberId !== ownerMember.id && hasDuplicateCandidates(row.duplicateCandidates)) {
+          previousActorByRowId.set(row.id, row.actorMemberId);
+          candidateRowIds.push(row.id);
+        }
+      }
+      if (chunk.length < confirmImportChunkSize) break;
+      afterRowId = chunk[chunk.length - 1]!.id;
+    }
+
     await tx.importDraftRow.updateMany({
       where: {
         draftId: draft.id,
@@ -1578,7 +1796,34 @@ export async function savePaymentImportDraftOwnerMember(
         creatorFallbackApplied: false,
       },
     });
-  });
+
+    for (const chunk of chunkArray(ignoredCategoryRowIds, confirmImportChunkSize)) {
+      await tx.importDraftRow.updateMany({
+        where: {
+          draftId: draft.id,
+          id: { in: chunk },
+        },
+        data: {
+          actorFallbackApplied: false,
+          actorMemberId: ownerMember.id,
+          createdByMemberId: ownerMember.id,
+          creatorFallbackApplied: false,
+        },
+      });
+    }
+
+    await recomputeDraftDuplicatesAfterActorChange({
+      physical,
+      tx,
+      householdId: sessionUser.householdId,
+      draftId: draft.id,
+      draftLedgerId: draft.ledgerId,
+      draftSource: draft.source as ImportSource,
+      previousActorByRowId,
+      changedRowIds: candidateRowIds,
+    });
+    await authorizeDraftMutation(tx, draftId, sessionUser);
+  }, { maxWait: 10_000, timeout: 120_000 });
 }
 
 export async function getImportDraftSummary(
@@ -1599,7 +1844,8 @@ async function updateDraftRowsForMapping(input: {
 }) {
   const ignoredRowIds: string[] = [];
   const readyRowIds: string[] = [];
-  const possibleDuplicateRowIds: string[] = [];
+  const possibleDuplicateHighRowIds: string[] = [];
+  const possibleDuplicateLowRowIds: string[] = [];
 
   for (const row of input.rows) {
     if (row.mappingKey !== input.mappingKey || isProtectedRefundReason(row.skipReason)) {
@@ -1624,8 +1870,13 @@ async function updateDraftRowsForMapping(input: {
       continue;
     }
 
-    if (hasDuplicateCandidates(row.duplicateCandidates)) {
-      possibleDuplicateRowIds.push(row.id);
+    const candidates = toDuplicateCandidates(row.duplicateCandidates);
+    if (candidates.length > 0) {
+      if (defaultDecisionForDuplicateCandidates(candidates) === ImportRowDecision.KEEP) {
+        possibleDuplicateLowRowIds.push(row.id);
+      } else {
+        possibleDuplicateHighRowIds.push(row.id);
+      }
     } else {
       readyRowIds.push(row.id);
     }
@@ -1659,7 +1910,7 @@ async function updateDraftRowsForMapping(input: {
     });
   }
 
-  for (const chunk of chunkArray(possibleDuplicateRowIds, confirmImportChunkSize)) {
+  for (const chunk of chunkArray(possibleDuplicateHighRowIds, confirmImportChunkSize)) {
     await input.tx.importDraftRow.updateMany({
       where: {
         draftId: input.draftId,
@@ -1671,6 +1922,22 @@ async function updateDraftRowsForMapping(input: {
         skipReason: null,
         status: ImportDraftRowStatus.POSSIBLE_DUPLICATE,
         userDecision: ImportRowDecision.SKIP,
+      },
+    });
+  }
+
+  for (const chunk of chunkArray(possibleDuplicateLowRowIds, confirmImportChunkSize)) {
+    await input.tx.importDraftRow.updateMany({
+      where: {
+        draftId: input.draftId,
+        id: { in: chunk },
+        mappingKey: input.mappingKey,
+      },
+      data: {
+        categoryId: input.categoryId,
+        skipReason: null,
+        status: ImportDraftRowStatus.POSSIBLE_DUPLICATE,
+        userDecision: ImportRowDecision.KEEP,
       },
     });
   }

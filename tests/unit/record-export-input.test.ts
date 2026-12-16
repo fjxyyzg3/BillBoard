@@ -66,4 +66,23 @@ describe("parseRecordExportInput with optional detail filters", () => {
       ).toThrow(RecordExportError);
     }
   });
+
+  it("validates optional filters.importDraftId", () => {
+    const parsed = parseRecordExportInput({
+      ...base,
+      filters: {
+        importDraftId: "  draft-123  ",
+      },
+    });
+    expect(parsed.filters).toEqual({ importDraftId: "draft-123" });
+
+    for (const badId of ["", "   ", "d".repeat(129)]) {
+      expect(() =>
+        parseRecordExportInput({
+          ...base,
+          filters: { importDraftId: badId },
+        }),
+      ).toThrow(RecordExportError);
+    }
+  });
 });

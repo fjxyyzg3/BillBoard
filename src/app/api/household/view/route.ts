@@ -5,6 +5,7 @@ import { loadAddPage } from "@/app/(app)/add/loader";
 import { loadRecordsPage } from "@/app/(app)/records/loader";
 import { loadReconciliationPage } from "@/app/(app)/records/reconcile/loader";
 import { loadImportPage } from "@/app/(app)/records/import/loader";
+import { loadImportHistoryPage } from "@/app/(app)/records/import/history/loader";
 import { loadMappingsPage } from "@/app/(app)/records/import/mappings/loader";
 import { loadLedgersPage } from "@/app/(app)/ledgers/loader";
 import { requireAppSession } from "@/lib/auth/session";
@@ -21,7 +22,7 @@ import { processingServices } from "@/lib/processing/preferences";
 
 export const runtime = "nodejs";
 const schema = z.object({
-  page: z.enum(["home", "add", "records", "reconciliation", "import", "mappings", "ledgers"]),
+  page: z.enum(["home", "add", "records", "reconciliation", "import", "importHistory", "mappings", "ledgers"]),
   search: z.string().max(12_000),
   encryption: z.object({ code: z.string().max(4096), revision: z.number().int().nonnegative() }).strict().optional(),
 }).strict();
@@ -60,6 +61,7 @@ export async function POST(request: Request) {
         case "records": data = await loadRecordsPage(props); break;
         case "reconciliation": data = await loadReconciliationPage(props); break;
         case "import": data = await loadImportPage(props); break;
+        case "importHistory": data = await loadImportHistoryPage(props); break;
         case "mappings": data = await loadMappingsPage(); break;
         case "ledgers": data = await loadLedgersPage(); break;
       }
@@ -82,7 +84,19 @@ export async function POST(request: Request) {
       return Response.json(result, { headers });
     }, { readOnly: true });
   } catch (error) {
+    const digest =
+      error && typeof error === "object" && "digest" in error && typeof (error as { digest?: unknown }).digest === "string"
+        ? (error as { digest: string }).digest
+        : "";
     const code = error instanceof Error ? error.message : "VIEW_UNAVAILABLE";
+    const isNotFound =
+      digest === "NEXT_HTTP_ERROR_FALLBACK;404" ||
+      digest === "NEXT_NOT_FOUND" ||
+      code === "NEXT_HTTP_ERROR_FALLBACK;404" ||
+      code === "NEXT_NOT_FOUND";
+    if (isNotFound) {
+      return Response.json({ error: "not_found" }, { status: 404, headers });
+    }
     const unauthorized = code === "Unauthorized";
     const invalid = code === "INVALID_VIEW_REQUEST" || error instanceof z.ZodError;
     return Response.json({ error: unauthorized ? "unauthorized" : invalid ? "invalid_request" : code.startsWith("ENCRYPTION_") ? code : "unavailable" }, { status: unauthorized ? 401 : invalid ? 400 : code.startsWith("ENCRYPTION_") ? 409 : 503, headers });

@@ -39,6 +39,10 @@ vi.mock("@/lib/auth/household-context", () => ({
 }));
 vi.mock("@/lib/i18n-server", () => ({ getServerLocale: getServerLocaleMock }));
 vi.mock("@/lib/imports/drafts", () => ({ getImportDraftSummary: getImportDraftSummaryMock }));
+vi.mock("@/lib/imports/history", () => ({
+  IMPORT_PENDING_PREVIEW_LIMIT: 3,
+  listPendingImportDraftPreviews: vi.fn(async () => ({ totalPendingCount: 0, drafts: [] })),
+}));
 vi.mock("@/lib/imports/category-mapping-management", () => ({
   getImportCategoryMappingManagement: getMappingManagementMock,
   saveManagedImportCategoryMappings: saveManagedMappingsMock,

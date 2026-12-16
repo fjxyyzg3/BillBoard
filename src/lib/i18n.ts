@@ -318,13 +318,13 @@ export const messages = {
               note: "家庭历史成员仍可筛选，归档账本的历史记录仍可查看。家庭总览包含所有账本。"
             },
             {
-              title: "修正或删除",
+              title: "修正、批量修改或删除",
               steps: [
-                "点开记录，核对金额、收支方向、分类、时间、归属成员和备注。",
-                "修改后点击「保存修改」。需要移到账本时选择另一个有效账本，并核对目标后保存。需要复用历史记录时点击「复制为新记录」，在「记一笔」中确认金额与时间后保存。",
-                "确实不再需要时点击「删除记录」并确认；随后核对列表和统计。"
+                "点开单条记录，核对金额、收支方向、分类、时间、归属成员和备注后点击「保存修改」；需要复用历史记录时点击「复制为新记录」。",
+                "需要一次调整本页多笔记录时，点击「批量修改」进入多选模式（最多勾选当前页 100 笔有效记录，归档账本行只读不可选），在面板中按需统一修改分类、归属成员或移动账本。同时勾选收入与支出时无法统一改分类。",
+                "确实不再需要某条记录时在单条编辑页点击「删除记录」并确认；随后核对列表和统计。"
               ],
-              note: "家庭有效成员共同维护账目。归档账本不能新增、修改、删除或移入移出记录（但可复制历史记录到当前有效账本），需要负责人先恢复。页面没有删除记录的自助撤销入口，请先确认。"
+              note: "家庭有效成员共同维护账目。归档账本不能新增、修改、删除或移入移出记录（但可复制历史记录到当前有效账本），需要负责人先恢复。批量修改不支持批量删除，单条删除没有自助撤销入口，请先确认。"
             }
           ]
         },
@@ -363,13 +363,14 @@ export const messages = {
               note: "不支持的格式不要仅修改扩展名。解压密码只用于本次解析。"
             },
             {
-              title: "补全映射并核对入账",
+              title: "补全映射、核对疑似重复并管理导入历史",
               steps: [
-                "随手记按原成员补全成员映射；微信支付、支付宝和招商银行通过「账单归属成员」统一设置这份草稿的可导入行。",
+                "随手记按原成员补全成员映射；微信支付、支付宝和招商银行通过「账单归属成员」统一设置可导入行。修改成员后，跨来源疑似重复等级和默认选择会立即重算。",
                 "将原分类映射到现有、启用且收支类型相符的分类，或选择不导入；保存映射。使用智能推荐前需允许 AI，推荐结果仍需自行核对。",
-                "逐项核对待处理行、疑似重复与退款提示，保存导入或跳过的选择，再点击「确认导入」。完成后返回记录核对金额和成员。"
+                "核对卡片直接展示候选原记录的来源、成员、账本、时间、备注摘要与命中理由：高度疑似默认不导入，低度疑似默认导入，也可点「查看原记录」核对详情，保存选择后点击「确认导入」。",
+                "从导入页顶部的「导入历史」或上传页的未完成草稿提醒，可继续处理或放弃未完成草稿，也可从已完成批次一键进入记录页查看、批量修改或按该批次导出 Excel。"
               ],
-              note: "导入不会新建分类。同源重复会被排除，即使旧记录已删除也仍参与去重；疑似重复默认不导入。家庭共享分类规则，在「管理分类映射」中的修改只影响后续新草稿。"
+              note: "导入不会新建分类。同源重复会被排除（即使旧记录已删除也仍参与去重）；跨来源候选按收支方向一致过滤。已完成的导入批次不允许删除或撤回，以保留同源去重与退款历史。家庭共享分类规则，在「管理分类映射」中的修改只影响后续新草稿。"
             },
             {
               title: "导出 Excel",
@@ -1293,6 +1294,38 @@ export const messages = {
         income: "收入",
         net: "结余",
       },
+      batch: {
+        toggle: "批量修改",
+        exit: "退出批量",
+        selectAll: (countLabel: string) => `全选本页可编辑项（${countLabel} 笔）`,
+        clearSelection: "清空选择",
+        selectedCount: (countLabel: string) => `已选 ${countLabel} 笔`,
+        openSheet: "批量修改所选",
+        sheetTitle: "批量修改记录",
+        sheetDescription: (countLabel: string) => `仅修改本次选择的字段，未选择项保持原值。当前已选 ${countLabel} 笔记录。`,
+        keepUnchanged: "保持不变",
+        mixedTypesHint: "所选记录同时包含收入和支出，无法统一修改分类；可先按单一收支方向筛选或仅勾选同方向记录。",
+        archivedReadOnly: "归档账本只读",
+        previewPrefix: (countLabel: string, changes: string) => `将修改 ${countLabel} 笔记录：${changes}`,
+        previewCategory: (name: string) => `分类改为「${name}」`,
+        previewMember: (name: string) => `归属成员改为「${name}」`,
+        previewLedger: (name: string) => `移动到「${name}」`,
+        confirm: "确认修改",
+        submitting: "正在批量修改…",
+        updatedSuccess: (countLabel: string) => `已批量修改 ${countLabel} 笔记录。`,
+        selectFieldHint: "请至少选择一项需要修改的字段。",
+        noEditableRows: "本页记录均位于已归档账本，暂不可批量修改。",
+      },
+      importBatch: {
+        title: "导入批次",
+        exit: "退出批次查看",
+        meta: (source: string, completedAt: string, ledger: string) =>
+          `${source} · 完成于 ${completedAt} · 原目标账本：${ledger}`,
+        counts: (importedLabel: string, activeLabel: string) =>
+          `原始入账 ${importedLabel} 笔 · 全家庭当前有效 ${activeLabel} 笔`,
+        exportChip: (source: string, completedAt: string) =>
+          `导入批次：${source}（${completedAt}）`,
+      },
     },
     import: {
       targetLedgerLabel: "目标账本",
@@ -1321,7 +1354,38 @@ export const messages = {
       unsavedMappingsConfirm: "分类映射还有未保存的修改，确定放弃并离开吗？",
       backToRecords: "返回记录",
       manageMappings: "管理分类映射",
+      importHistory: "导入历史",
       backToImport: "返回导入记录",
+      viewBatchRecords: "查看入账记录",
+      history: {
+        title: "导入历史",
+        description: "管理未完成的导入草稿，并追溯已完成的账单导入批次。",
+        pendingSectionTitle: "未完成草稿",
+        pendingEmpty: "当前没有未完成的导入草稿。",
+        pendingBannerTitle: (total: number) => `未完成导入草稿（${total} 份）`,
+        pendingBannerDescription: "可继续处理未完成的草稿，或直接放弃不需要的草稿。",
+        viewAllHistory: (total: number) => `查看全部历史（共 ${total} 份）`,
+        completedSectionTitle: "已完成导入",
+        completedEmpty: "还没有已完成的导入记录。",
+        continueDraft: "继续处理",
+        blockedDraft: "无法继续",
+        discard: "放弃草稿",
+        discardConfirm: "确定放弃这份未完成草稿？删除后如需导入请重新上传文件。",
+        confirmDiscard: "确认放弃",
+        cancelDiscard: "取消",
+        discarding: "正在放弃…",
+        discardCompletedError: "该草稿已完成导入，不能删除。",
+        discardFailed: "放弃草稿失败，请刷新后重试。",
+        viewSummary: "查看摘要",
+        createdAt: "上传时间",
+        completedAt: "完成时间",
+        operator: "操作成员",
+        importedCount: "原始入账",
+        activeCount: "当前有效",
+        paginationLabel: "导入历史分页",
+        pageStatus: (page: number, pageCount: number, total: number) =>
+          `第 ${page} / ${pageCount} 页 · 共 ${total} 批`,
+      },
       managedMappingsDescription: "修改家庭已保存的分类或忽略规则，仅用于后续新建草稿。",
       managedMappingsEmpty: "尚无保存的分类映射。导入文件并保存分类映射后，规则会出现在这里。",
       mappingSourceFilter: "来源",
@@ -1456,7 +1520,28 @@ export const messages = {
         userSkipped: "已跳过",
       },
       duplicateTitle: "疑似重复确认",
-      duplicateDescription: "默认不导入；如确认不是重复，可选择导入。",
+      duplicateDescription: "高度疑似默认不导入，低度疑似默认导入；请核对后选择。",
+      duplicateBreakdown: (high: number, low: number) => `高度 ${high} · 低度 ${low}`,
+      duplicateHighBadge: "高度疑似重复",
+      duplicateLowBadge: "低度疑似重复",
+      confidenceHigh: "高度疑似",
+      confidenceLow: "低度疑似",
+      duplicateHighHint: "高度疑似与已有记录重复，默认不导入；如确认非重复可改为导入。",
+      duplicateLowHint: "低度疑似重复，默认导入；如确认为重复记录可改为不导入。",
+      duplicateReasons: {
+        SAME_MEMBER: "同成员",
+        DIFFERENT_MEMBER: "不同成员",
+        TIME_CLOSE: "时间接近",
+        TIME_FAR: "时间间隔较长",
+        DATE_ONLY_SOURCE: "仅精确到日期",
+        CHANNEL_MATCH: "支付渠道吻合",
+        NOTE_SIMILAR: "备注相近",
+        MANUAL_RECORD: "手工记录",
+      },
+      candidateLedger: "账本",
+      candidateArchivedLedger: "（已归档）",
+      candidateMember: "成员",
+      candidateNote: "备注",
       importedRow: "导入行",
       duplicateCandidate: "候选重复",
       hiddenDuplicateRows: (count: number) => `还有 ${count} 行未显示`,
@@ -1521,6 +1606,15 @@ export const messages = {
         "Invalid transaction request ID": "记账请求标识无效，请重新提交",
         "Transaction request conflicts with an existing transaction":
           "该记账请求与已有记录不一致，请重新提交",
+        "Select at least one record": "请至少选择一条记录",
+        "Select at least one field to update": "请至少选择一项需要修改的字段",
+        "Too many records selected": "单次最多批量修改 100 笔记录",
+        "Select between 1 and 100 records": "单次批量修改仅支持 1 至 100 笔记录",
+        "Invalid transaction ID": "记录标识无效，请刷新后重试",
+        "Transaction not found": "部分所选记录已变更或被删除，请刷新后重试",
+        "Actor member must belong to the current household": "所选成员不属于当前有效家庭成员",
+        "Category not found": "所选分类不可用，请刷新后重试",
+        "Category does not match transaction type": "所选分类与部分记录的收支方向不匹配",
       },
     },
   },
@@ -1813,13 +1907,13 @@ export const messages = {
               note: "Former members remain available in filters. Archived ledger history is still readable, and the household overview includes all ledgers."
             },
             {
-              title: "Correct or delete a record",
+              title: "Correct, batch-edit, or delete records",
               steps: [
-                "Open a record and review its amount, direction, category, time, member, and note.",
-                "Make your corrections and select Save changes. To move a record, select another active ledger and verify the destination before saving. To reuse a past record, select Copy as new record and confirm the prefilled entry in Add.",
-                "If the record is no longer needed, select Delete record and confirm, then check the list and totals."
+                "Open a record to review and edit its amount, direction, category, time, member, ledger, or note, or select Copy as new record to reuse it in Add.",
+                "To update multiple records on the current page at once, select Batch edit (up to 100 editable rows; archived-ledger rows are read-only) and update category, attributed member, or destination ledger together. Category editing is disabled when both income and expense rows are selected.",
+                "To remove a single unwanted record, open it, select Delete record, confirm, and check the list and totals."
               ],
-              note: "Active household members jointly maintain records. Archived ledgers cannot receive, edit, delete, or move records until the owner restores them, though historical records can still be copied to an active ledger. There is no self-service undo for deleted records, so check before confirming."
+              note: "Active household members jointly maintain records. Archived ledgers cannot receive, edit, delete, or move records until restored by the owner, though historical records can still be copied to an active ledger. Batch edit does not include batch delete, and single deletion has no self-service undo."
             }
           ]
         },
@@ -1858,13 +1952,14 @@ export const messages = {
               note: "Renaming an unsupported file extension does not convert it. The extraction password is used only for the current parsing operation."
             },
             {
-              title: "Map and review before importing",
+              title: "Map, review duplicates, and manage import history",
               steps: [
-                "Map source members for Sui Shou Ji. For WeChat Pay, Alipay, and CMB, select the statement owner once for all importable rows in that draft.",
-                "Map source categories to existing enabled categories with the matching income or expense type, or choose not to import. Save the mappings. AI suggestions require your AI choice and still need your review.",
-                "Review outstanding rows, possible duplicates, and refund warnings. Save your import or skip decisions, then select Confirm import. Check amounts and members in Records afterward."
+                "Map source members for Sui Shou Ji, or set the statement owner for WeChat Pay, Alipay, and CMB. Saving member changes immediately recomputes cross-source duplicate confidence and default choices.",
+                "Map source categories to existing enabled categories of the matching type, or choose Ignore, then save. AI suggestions require your AI choice and still need manual review.",
+                "Review cards display each duplicate candidate's source, member, ledger, time, note summary, and match reasons directly: high-confidence matches default to Do not import, while low-confidence matches default to Import. Open View original record for full details, save decisions, and select Confirm import.",
+                "Use Import history (or the pending draft banner on the upload page) to resume or discard pending drafts, and jump from any completed batch straight into Records to search, batch-edit, or export that batch."
               ],
-              note: "Imports never create categories. Same-source duplicates are excluded even when an earlier record was deleted; possible duplicates are skipped by default. Category rules are shared by the household. Changes in Manage category mappings apply only to later drafts."
+              note: "Imports never create categories. Same-source duplicates are excluded even after deletion, and cross-source candidates require the same income/expense direction. Completed batches cannot be deleted or rolled back so same-source dedupe and refund history stay intact. Changes in Manage category mappings apply only to future drafts."
             },
             {
               title: "Export to Excel",
@@ -2797,6 +2892,38 @@ export const messages = {
         income: "Income",
         net: "Net",
       },
+      batch: {
+        toggle: "Batch edit",
+        exit: "Done",
+        selectAll: (countLabel: string) => `Select editable on page (${countLabel})`,
+        clearSelection: "Clear selection",
+        selectedCount: (countLabel: string) => `${countLabel} selected`,
+        openSheet: "Edit selected",
+        sheetTitle: "Batch edit records",
+        sheetDescription: (countLabel: string) => `Only selected fields will change; untouched fields stay as-is. ${countLabel} records selected.`,
+        keepUnchanged: "Keep unchanged",
+        mixedTypesHint: "Selected records include both income and expense. Filter by one direction or select matching rows to change category.",
+        archivedReadOnly: "Archived ledger (read-only)",
+        previewPrefix: (countLabel: string, changes: string) => `Updating ${countLabel} records: ${changes}`,
+        previewCategory: (name: string) => `Category → ${name}`,
+        previewMember: (name: string) => `Member → ${name}`,
+        previewLedger: (name: string) => `Ledger → ${name}`,
+        confirm: "Confirm changes",
+        submitting: "Updating records…",
+        updatedSuccess: (countLabel: string) => `Updated ${countLabel} records.`,
+        selectFieldHint: "Choose at least one field to update.",
+        noEditableRows: "All records on this page belong to archived ledgers and cannot be batch-edited.",
+      },
+      importBatch: {
+        title: "Import batch",
+        exit: "Exit batch view",
+        meta: (source: string, completedAt: string, ledger: string) =>
+          `${source} · Completed ${completedAt} · Target ledger: ${ledger}`,
+        counts: (importedLabel: string, activeLabel: string) =>
+          `Imported ${importedLabel} · Active in household ${activeLabel}`,
+        exportChip: (source: string, completedAt: string) =>
+          `Import batch: ${source} (${completedAt})`,
+      },
     },
     import: {
       targetLedgerLabel: "Target ledger",
@@ -2825,7 +2952,38 @@ export const messages = {
       unsavedMappingsConfirm: "You have unsaved category mapping changes. Discard them and leave?",
       backToRecords: "Back to records",
       manageMappings: "Manage category mappings",
+      importHistory: "Import history",
       backToImport: "Back to import records",
+      viewBatchRecords: "View imported records",
+      history: {
+        title: "Import history",
+        description: "Resume or discard pending import drafts and inspect completed import batches.",
+        pendingSectionTitle: "Pending drafts",
+        pendingEmpty: "No pending import drafts.",
+        pendingBannerTitle: (total: number) => `Pending import drafts (${total})`,
+        pendingBannerDescription: "Resume an unfinished draft or discard drafts you no longer need.",
+        viewAllHistory: (total: number) => `View all history (${total} total)`,
+        completedSectionTitle: "Completed imports",
+        completedEmpty: "No completed imports yet.",
+        continueDraft: "Resume",
+        blockedDraft: "Unavailable",
+        discard: "Discard draft",
+        discardConfirm: "Discard this pending draft? You will need to upload the file again if you change your mind.",
+        confirmDiscard: "Confirm discard",
+        cancelDiscard: "Cancel",
+        discarding: "Discarding…",
+        discardCompletedError: "This draft has already been completed and cannot be deleted.",
+        discardFailed: "Could not discard the draft. Refresh and try again.",
+        viewSummary: "View summary",
+        createdAt: "Uploaded",
+        completedAt: "Completed",
+        operator: "Member",
+        importedCount: "Imported",
+        activeCount: "Currently active",
+        paginationLabel: "Import history pagination",
+        pageStatus: (page: number, pageCount: number, total: number) =>
+          `Page ${page} / ${pageCount} · ${total} batch${total === 1 ? "" : "es"}`,
+      },
       managedMappingsDescription: "Edit your household's saved categories or ignore rules for newly created drafts only.",
       managedMappingsEmpty: "No category mappings saved yet. Rules appear here after you import a file and save its category mappings.",
       mappingSourceFilter: "Source",
@@ -2963,7 +3121,28 @@ export const messages = {
         userSkipped: "Skipped",
       },
       duplicateTitle: "Possible duplicate review",
-      duplicateDescription: "Rows are not imported by default. Import only when they are not duplicates.",
+      duplicateDescription: "High-confidence matches are skipped by default; low-confidence matches are imported by default.",
+      duplicateBreakdown: (high: number, low: number) => `High ${high} · Low ${low}`,
+      duplicateHighBadge: "High-confidence duplicate",
+      duplicateLowBadge: "Low-confidence duplicate",
+      confidenceHigh: "High",
+      confidenceLow: "Low",
+      duplicateHighHint: "Likely matches an existing record and is skipped by default. Choose Import if it is not a duplicate.",
+      duplicateLowHint: "Low-confidence match; imported by default. Choose Do not import if it is a duplicate.",
+      duplicateReasons: {
+        SAME_MEMBER: "Same member",
+        DIFFERENT_MEMBER: "Different member",
+        TIME_CLOSE: "Close time",
+        TIME_FAR: "Farther apart",
+        DATE_ONLY_SOURCE: "Date-only time",
+        CHANNEL_MATCH: "Matched payment channel",
+        NOTE_SIMILAR: "Similar note",
+        MANUAL_RECORD: "Manual record",
+      },
+      candidateLedger: "Ledger",
+      candidateArchivedLedger: " (archived)",
+      candidateMember: "Member",
+      candidateNote: "Note",
       importedRow: "Imported row",
       duplicateCandidate: "Duplicate candidate",
       hiddenDuplicateRows: (count: number) => `${count} more row${count === 1 ? "" : "s"} not shown`,
@@ -3054,6 +3233,7 @@ export function getEncryptionMessages(locale: Locale) {
     UNENCRYPTED: "未加密", ENABLING: "正在开启加密", ENCRYPTED: "已加密", DISABLING: "正在关闭加密",
     unlock: "解锁家庭账本", code: "家庭解锁码", importCode: "导入并解锁", remember: "在此可信设备记住", locked: "需要家庭解锁码才能查看和处理账务。账号设置仍可使用。",
     account: "账号设置", loading: "正在读取账本…", failed: "无法读取，请检查解锁码和网络后重试。", retry: "重试", ownerOnly: "仅家庭负责人可以开启、关闭或更换密钥。",
+    notFoundTitle: "内容不存在或无权查看", notFoundDescription: "请求的记录或导入批次不存在、尚未完成，或不属于当前家庭。", backToRecords: "返回记录",
     enable: "开启加密", disable: "关闭加密", rotate: "独立更换密钥", backup: "保存恢复文件", verifyBackup: "选择刚保存的文件并验证", backupHelp: "请将恢复文件保存到家庭可独立取得的位置，再选择该文件回读验证。文件包含加密恢复材料；家庭解锁码需另行可靠保存。",
     newCode: "新的家庭解锁码", codeSaved: "我已另行保存并回读核对这份解锁码", confirmed: "我确认执行整个家庭的数据转换", disableHelp: "关闭后全部家庭账务会以未加密方式保存。仍须保留最近的解锁码及恢复文件，以恢复以前的加密备份。",
     submit: "确认并执行", working: "正在处理，请保留本页…", pending: "结果待确认，请查询原操作，不要重新生成密钥。", query: "查询原操作", completed: "操作已完成", backupVerified: "恢复文件已回读验证", storageUnavailable: "此设备无法可靠保存密钥。请使用独立恢复文件；未备份前不能发布。", forget: "清除此设备的解锁码", cancel: "取消", activeOperation: "家庭正在转换，请稍后或查询原操作。", recoveryFile: "家庭恢复文件", recoveryCode: "旧加密备份的最近有效解锁码", recoveryHelp: "再次开启时，请导入以前保留的恢复文件及其解锁码，以保留旧备份的恢复能力。", prepare: "生成候选密钥", noCamera: "也可以直接粘贴解锁码。",
@@ -3069,6 +3249,7 @@ export function getEncryptionMessages(locale: Locale) {
     UNENCRYPTED: "Not encrypted", ENABLING: "Enabling encryption", ENCRYPTED: "Encrypted", DISABLING: "Disabling encryption",
     unlock: "Unlock household records", code: "Household unlock code", importCode: "Import and unlock", remember: "Remember on this trusted device", locked: "A household unlock code is required to view and process records. Account settings remain available.",
     account: "Account settings", loading: "Loading records…", failed: "Could not load. Check the unlock code and connection, then retry.", retry: "Retry", ownerOnly: "Only the household owner can enable, disable, or rotate encryption.",
+    notFoundTitle: "Content unavailable", notFoundDescription: "The requested record or import batch does not exist, is not completed, or is unavailable.", backToRecords: "Back to records",
     enable: "Enable encryption", disable: "Disable encryption", rotate: "Rotate key", backup: "Save recovery file", verifyBackup: "Select the saved file to verify", backupHelp: "Save the recovery file where your household can retrieve it independently, then select it to verify. The file contains encrypted recovery material. Save the unlock code separately.",
     newCode: "New household unlock code", codeSaved: "I separately saved and read back this unlock code", confirmed: "I confirm this conversion of all household data", disableHelp: "Disabling stores all household records without encryption. Keep the last unlock code and recovery file to restore earlier encrypted backups.",
     submit: "Confirm and continue", working: "Processing. Keep this page open…", pending: "The outcome is unknown. Query the original operation before generating another key.", query: "Query original operation", completed: "Operation completed", backupVerified: "Saved recovery file verified", storageUnavailable: "This device cannot reliably save keys. Use an independent recovery file before publishing.", forget: "Forget this device’s unlock code", cancel: "Cancel", activeOperation: "The household is converting. Wait or query the original operation.", recoveryFile: "Household recovery file", recoveryCode: "Last valid code for earlier encrypted backups", recoveryHelp: "When enabling again, import the retained recovery file and its code to preserve recovery of earlier backups.", prepare: "Generate candidate key", noCamera: "You can also paste the unlock code.",

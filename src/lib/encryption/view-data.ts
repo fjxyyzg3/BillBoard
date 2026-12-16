@@ -1,6 +1,6 @@
-export type HouseholdPage = "home" | "add" | "records" | "reconciliation" | "import" | "mappings" | "ledgers";
+export type HouseholdPage = "home" | "add" | "records" | "reconciliation" | "import" | "importHistory" | "mappings" | "ledgers";
 export const householdPages: Readonly<Record<string, HouseholdPage>> = {
-  "/home": "home", "/add": "add", "/records": "records", "/records/reconcile": "reconciliation", "/records/import": "import", "/records/import/mappings": "mappings", "/ledgers": "ledgers",
+  "/home": "home", "/add": "add", "/records": "records", "/records/reconcile": "reconciliation", "/records/import": "import", "/records/import/history": "importHistory", "/records/import/mappings": "mappings", "/ledgers": "ledgers",
 };
 type WireValue = null | boolean | number | string | WireValue[] | { [key: string]: WireValue };
 const forbiddenKeys = new Set(["code", "secret", "ring", "keyRing", "householdKey", "password", "passwordHash", "appSessionId", "email"]);

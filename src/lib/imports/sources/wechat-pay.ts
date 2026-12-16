@@ -2,6 +2,7 @@ import { TransactionType } from "@prisma/client";
 import { loadXlsxWorkbook, type XlsxRow, type XlsxSheet, type XlsxWorkbook } from "../xlsx";
 
 import { buildImportCategoryMappingKey, normalizeImportedCategory } from "../category-mapping";
+import { extractPaymentChannelHint } from "../cross-source-dedupe";
 import { createSourceFingerprint } from "../fingerprint";
 import {
   type InvalidImportRow,
@@ -297,6 +298,7 @@ function buildParsedRow(input: {
     occurredAt: parsedDate.occurredAt,
     occurredAtDate: parsedDate.occurredAtDate,
     occurredAtText: input.rawRow.rawOccurredAt,
+    paymentChannelHint: extractPaymentChannelHint(input.rawRow.rawPaymentMethod),
     primaryCategory,
     rawAmount: input.rawRow.rawAmount,
     rawCreatedBy: input.ownerName,

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireAppSession } from "@/lib/auth/session";
 import { resolveLedgerPageContext } from "@/lib/ledgers/server";
+import {
+  MAX_IMPORT_DRAFT_ID_LENGTH,
+  resolveCompletedImportBatchQuery,
+} from "@/lib/imports/history";
 import { createRecordAmountToken, createRecordSearchToken } from "@/lib/records/search-token";
 import { parseRecordAmountFilter } from "@/lib/records/amount-filter";
 import { normalizeRecordSearch } from "@/lib/records/filter";
@@ -83,6 +87,22 @@ async function searchRecords(request: Request, formData: FormData) {
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") return new NextResponse(null, { status: 404 });
     throw error;
+  }
+
+  const importDraftValues = target.searchParams.getAll("importDraft");
+  if (importDraftValues.length > 1) {
+    return new NextResponse(null, { status: 404 });
+  }
+  if (importDraftValues.length === 1) {
+    const rawDraftId = importDraftValues[0]?.trim() ?? "";
+    if (!rawDraftId || rawDraftId.length > MAX_IMPORT_DRAFT_ID_LENGTH) {
+      return new NextResponse(null, { status: 404 });
+    }
+    const batch = await resolveCompletedImportBatchQuery(rawDraftId, user);
+    if (!batch) {
+      return new NextResponse(null, { status: 404 });
+    }
+    target.searchParams.set("importDraft", batch.draftId);
   }
   const rawSearch = formData.get("search");
   let normalizedSearch: string | undefined;

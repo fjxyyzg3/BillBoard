@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { Prisma } from "@prisma/client";
 import type { HouseholdSession } from "@/lib/auth/household-context";
+import { resolveCompletedImportBatchInTx } from "@/lib/imports/history";
 import { authorizeLedgerReadScope } from "@/lib/ledgers/server";
 import { authorizeMemberReadScope } from "@/lib/records/member-filter";
 import { matchesRecordFilter, resolveSearchCategoryIds, toPrismaTransactionType } from "@/lib/records/filter";
@@ -34,12 +35,22 @@ function sameSession(left: ExportSession, right: ExportSession) {
 
 function sameFile(left: Stats, right: Stats) { return left.dev === right.dev && left.ino === right.ino && left.size === right.size; }
 
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
 export async function generateRecordExport(session: ExportSession, input: RecordExportInput, options: { signal?: AbortSignal } = {}) {
   if (!session.id || !session.appSessionId) throw new RecordExportError("unauthorized");
   if (options.signal?.aborted) throw new RecordExportError("cancelled");
   const lease = await db.$transaction(async (tx) => {
     await authorizeLedgerReadScope(tx, session, input.ledgerId);
     await authorizeMemberReadScope(tx, session.householdId, input.actorMemberId);
+    if (input.filters?.importDraftId) {
+      const batch = await resolveCompletedImportBatchInTx(tx, input.filters.importDraftId, session.householdId, {
+        loadFingerprints: false,
+      });
+      if (!batch) throw new RecordExportError("invalid_input");
+    }
     return acquireResourceLease(tx, session, "export");
   }, { maxWait: 10_000, timeout: 15_000 }).catch((error) => { throw recordExportError(error); });
   const startedAt = Date.now();
@@ -70,6 +81,12 @@ export async function generateRecordExport(session: ExportSession, input: Record
     await db.$transaction(async (tx) => {
       await authorizeLedgerReadScope(tx, session, input.ledgerId);
       await authorizeMemberReadScope(tx, session.householdId, input.actorMemberId);
+      if (input.filters?.importDraftId) {
+        const batch = await resolveCompletedImportBatchInTx(tx, input.filters.importDraftId, session.householdId, {
+          loadFingerprints: false,
+        });
+        if (!batch) throw new RecordExportError("invalid_input");
+      }
       await assertResourceLease(tx, lease);
     });
   }
@@ -105,6 +122,14 @@ export async function generateRecordExport(session: ExportSession, input: Record
     const filename = temporary.filename;
     const result = await db.$transaction(async (tx) => {
       const filters = input.filters;
+      const importBatch = filters?.importDraftId
+        ? await resolveCompletedImportBatchInTx(tx, filters.importDraftId, session.householdId, {
+            loadFingerprints: encrypted,
+          })
+        : null;
+      if (filters?.importDraftId && !importBatch) {
+        throw new RecordExportError("invalid_input");
+      }
       const searchCategoryIds = filters?.search
         ? resolveSearchCategoryIds(
             await tx.category.findMany({ where: { isActive: true }, select: { id: true, name: true } }),
@@ -140,29 +165,96 @@ export async function generateRecordExport(session: ExportSession, input: Record
           }
         : {};
 
+      const exportSelect = {
+        id: true, amountFen: true, occurredAt: true, note: true, type: true, source: true, categoryId: true,
+        ...(encrypted && importBatch ? { sourceFingerprint: true } : {}),
+        ledger: { select: { name: true, archivedAt: true } },
+        category: { select: { name: true } },
+        actorMember: { select: { memberName: true, leftAt: true, user: { select: { status: true } } } },
+        createdByMember: { select: { memberName: true, leftAt: true, user: { select: { status: true } } } },
+      } satisfies Prisma.TransactionSelect;
+
+      async function fetchUnencryptedBatchIds(cursor: string | undefined): Promise<string[]> {
+        const batch = importBatch!;
+        const conditions: Prisma.Sql[] = [
+          Prisma.sql`t.household_id = ${session.householdId}`,
+          Prisma.sql`t.deleted_at IS NULL`,
+          Prisma.sql`t.source = ${batch.source}`,
+          Prisma.sql`EXISTS (
+            SELECT 1
+            FROM "ImportDraftRow" r
+            WHERE r.draft_id = ${batch.draftId}
+              AND r.status IN ('READY', 'POSSIBLE_DUPLICATE')
+              AND r.user_decision = 'KEEP'
+              AND r.source_fingerprint = t.source_fingerprint
+          )`,
+          Prisma.sql`t.occurred_at >= ${input.range.from}`,
+          Prisma.sql`t.occurred_at <= ${input.range.to}`,
+        ];
+        if (input.ledgerId) conditions.push(Prisma.sql`t.ledger_id = ${input.ledgerId}`);
+        if (input.actorMemberId) conditions.push(Prisma.sql`t.actor_member_id = ${input.actorMemberId}`);
+        if (filters?.type) conditions.push(Prisma.sql`t.type = ${toPrismaTransactionType(filters.type)}::"TransactionType"`);
+        if (filters?.categoryId) conditions.push(Prisma.sql`t.category_id = ${filters.categoryId}`);
+        if (filters?.amountFilter) {
+          if (filters.amountFilter.mode === "exact") {
+            conditions.push(Prisma.sql`t.amount_fen = ${filters.amountFilter.valueFen}`);
+          } else {
+            if (filters.amountFilter.minFen !== undefined) conditions.push(Prisma.sql`t.amount_fen >= ${filters.amountFilter.minFen}`);
+            if (filters.amountFilter.maxFen !== undefined) conditions.push(Prisma.sql`t.amount_fen <= ${filters.amountFilter.maxFen}`);
+          }
+        }
+        if (filters?.search) {
+          const pattern = `%${escapeLikePattern(filters.search)}%`;
+          const branches: Prisma.Sql[] = [
+            Prisma.sql`t.note ILIKE ${pattern} ESCAPE '\\'`,
+            Prisma.sql`m.member_name ILIKE ${pattern} ESCAPE '\\'`,
+          ];
+          if (searchCategoryIds && searchCategoryIds.length > 0) {
+            branches.push(Prisma.sql`t.category_id IN (${Prisma.join(searchCategoryIds)})`);
+          }
+          conditions.push(Prisma.sql`(${Prisma.join(branches, " OR ")})`);
+        }
+        if (cursor) conditions.push(Prisma.sql`t.id > ${cursor}`);
+
+        const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT t.id
+          FROM "Transaction" t
+          JOIN "HouseholdMember" m ON m.id = t.actor_member_id
+          WHERE ${Prisma.join(conditions, " AND ")}
+          ORDER BY t.id ASC
+          LIMIT ${BATCH_SIZE}
+        `);
+        return rows.map((row) => row.id);
+      }
+
       async function* rows(): AsyncGenerator<RecordExportRow> {
         let cursor: string | undefined;
         while (true) {
           if (generationSignal.aborted) throw new RecordExportError(options.signal?.aborted ? "cancelled" : "timeout");
           await recheck();
-          const batch = await tx.transaction.findMany({
-            where: {
-              householdId: session.householdId, deletedAt: null,
-              ...(input.ledgerId ? { ledgerId: input.ledgerId } : {}),
-              ...(input.actorMemberId ? { actorMemberId: input.actorMemberId } : {}),
-              ...(!encrypted ? { occurredAt: { gte: input.range.from, lte: input.range.to } } : {}),
-              ...unencryptedDetailWhere,
-              ...(cursor ? { id: { gt: cursor } } : {}),
-            },
-            orderBy: { id: "asc" }, take: BATCH_SIZE,
-            select: {
-              id: true, amountFen: true, occurredAt: true, note: true, type: true, source: true, categoryId: true,
-              ledger: { select: { name: true, archivedAt: true } },
-              category: { select: { name: true } },
-              actorMember: { select: { memberName: true, leftAt: true, user: { select: { status: true } } } },
-              createdByMember: { select: { memberName: true, leftAt: true, user: { select: { status: true } } } },
-            },
-          });
+          let batch;
+          if (!encrypted && importBatch) {
+            const ids = await fetchUnencryptedBatchIds(cursor);
+            if (ids.length === 0) break;
+            batch = await tx.transaction.findMany({
+              where: { id: { in: ids } },
+              orderBy: { id: "asc" },
+              select: exportSelect,
+            });
+          } else {
+            batch = await tx.transaction.findMany({
+              where: {
+                householdId: session.householdId, deletedAt: null,
+                ...(input.ledgerId ? { ledgerId: input.ledgerId } : {}),
+                ...(input.actorMemberId ? { actorMemberId: input.actorMemberId } : {}),
+                ...(!encrypted ? { occurredAt: { gte: input.range.from, lte: input.range.to } } : {}),
+                ...unencryptedDetailWhere,
+                ...(cursor ? { id: { gt: cursor } } : {}),
+              },
+              orderBy: { id: "asc" }, take: BATCH_SIZE,
+              select: exportSelect,
+            });
+          }
           for (const row of batch) {
             if (encrypted) {
               const matched = matchesRecordFilter(
@@ -173,6 +265,8 @@ export async function generateRecordExport(session: ExportSession, input: Record
                   occurredAt: row.occurredAt,
                   note: row.note,
                   actorMemberName: row.actorMember.memberName,
+                  source: row.source,
+                  sourceFingerprint: "sourceFingerprint" in row ? (row.sourceFingerprint as string | null) : undefined,
                 },
                 {
                   rangeBounds: input.range,
@@ -181,6 +275,7 @@ export async function generateRecordExport(session: ExportSession, input: Record
                   amountFilter: filters?.amountFilter,
                   search: filters?.search,
                   searchCategoryIds,
+                  ...(importBatch ? { importBatch } : {}),
                 },
               );
               if (!matched) continue;
@@ -194,7 +289,7 @@ export async function generateRecordExport(session: ExportSession, input: Record
             };
           }
           if (batch.length < BATCH_SIZE) break;
-          cursor = batch[batch.length - 1].id;
+          cursor = batch[batch.length - 1]!.id;
         }
       }
       return writeRecordExportWorkbook(filename, rows(), input.locale, { signal: generationSignal, encryptionKey: fileKey });

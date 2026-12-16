@@ -2,6 +2,7 @@ import { TransactionType } from "@prisma/client";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 
 import { buildImportCategoryMappingKey, normalizeImportedCategory } from "../category-mapping";
+import { extractPaymentChannelHint } from "../cross-source-dedupe";
 import { createSourceFingerprint } from "../fingerprint";
 import { IMPORT_FILE_TOO_LARGE_MESSAGE, MAX_IMPORT_FILE_BYTES } from "../limits";
 import { XLSX_RESOURCE_LIMIT, XLSX_TIMEOUT } from "../xlsx";
@@ -418,6 +419,7 @@ function parseDataRow(
     occurredAt: parsedDate.occurredAt,
     occurredAtDate: parsedDate.occurredAtDate,
     occurredAtText: rawRow.rawOccurredAt,
+    paymentChannelHint: extractPaymentChannelHint(rawRow.rawPaymentMethod),
     primaryCategory,
     rawAmount: rawRow.rawAmount,
     rawCreatedBy: ownerName,

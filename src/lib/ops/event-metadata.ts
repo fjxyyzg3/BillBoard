@@ -34,6 +34,7 @@ const allowedAppEventPathnames = new Set([
   "/add",
   "/records",
   "/records/import",
+  "/records/import/history",
 ]);
 
 const allowedAppEventSummaries = new Set([
@@ -44,6 +45,7 @@ const allowedAppEventSummaries = new Set([
   "访问 记一笔",
   "访问 记录",
   "访问 导入记录",
+  "访问 导入历史",
   "新增收入记录",
   "新增支出记录",
   "编辑收入记录",
@@ -54,6 +56,7 @@ const allowedAppEventSummaries = new Set([
 ]);
 
 const importConfirmedSummaryPattern = /^确认导入 [0-9]{1,6} 笔$/;
+const batchUpdatedSummaryPattern = /^批量编辑 [1-9][0-9]{0,2} 笔记录$/;
 
 function removeUndefinedValues(metadata: AppEventMetadata) {
   const sanitized: Record<string, number | string> = {};
@@ -125,7 +128,8 @@ export function sanitizeAppEventSummary(input: unknown) {
 
   if (
     allowedAppEventSummaries.has(input) ||
-    importConfirmedSummaryPattern.test(input)
+    importConfirmedSummaryPattern.test(input) ||
+    batchUpdatedSummaryPattern.test(input)
   ) {
     return input;
   }

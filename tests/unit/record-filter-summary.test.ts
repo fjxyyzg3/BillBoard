@@ -92,6 +92,27 @@ describe("record filter helpers and summary", () => {
       rangeBounds: { from, to },
       type: "income",
     })).toBe(false);
+
+    const importBatch = {
+      source: "wechat_pay",
+      fingerprints: new Set(["fp-1", "fp-2"]),
+    };
+    expect(matchesRecordFilter({ ...baseRow, source: "wechat_pay", sourceFingerprint: "fp-1" }, {
+      rangeBounds: { from, to },
+      importBatch,
+    })).toBe(true);
+    expect(matchesRecordFilter({ ...baseRow, source: "alipay", sourceFingerprint: "fp-1" }, {
+      rangeBounds: { from, to },
+      importBatch,
+    })).toBe(false);
+    expect(matchesRecordFilter({ ...baseRow, source: "wechat_pay", sourceFingerprint: "fp-other" }, {
+      rangeBounds: { from, to },
+      importBatch,
+    })).toBe(false);
+    expect(matchesRecordFilter({ ...baseRow, source: null, sourceFingerprint: null }, {
+      rangeBounds: { from, to },
+      importBatch,
+    })).toBe(false);
   });
 
   it("aggregates integer fen totals from rows and groupBy results", () => {

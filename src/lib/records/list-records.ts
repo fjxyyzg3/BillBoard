@@ -5,12 +5,15 @@ import { financialSnapshotOptions, MAX_FINANCIAL_SCAN_BYTES } from "@/lib/encryp
 import { isEncryptedRequest } from "@/lib/encryption/request-context";
 import { EncryptionRequestError } from "@/lib/encryption/types";
 import { authorizeLedgerReadScope } from "@/lib/ledgers/server";
+import type { CompletedImportBatchQuery } from "@/lib/imports/history";
 import type { RecordAmountFilter } from "@/lib/records/amount-filter";
 import {
   buildRecordFilterWhere,
   matchesRecordFilter,
+  matchesRecordImportBatch,
   summarizeRecordGroups,
   summarizeRecordRows,
+  toPrismaTransactionType,
   type RecordListSummary,
   type RecordTypeFilter,
 } from "@/lib/records/filter";
@@ -59,6 +62,7 @@ type ListRecordsInput = {
   amountFilter?: RecordAmountFilter;
   type?: RecordTypeFilter;
   sort?: RecordSort;
+  importBatch?: CompletedImportBatchQuery;
 };
 
 const recordListSelect = {
@@ -76,7 +80,98 @@ const recordListSelect = {
   createdByMember: { select: { id: true, memberName: true, leftAt: true, user: { select: { status: true } } } },
 } satisfies Prisma.TransactionSelect;
 
+const recordListSelectWithSource = {
+  ...recordListSelect,
+  source: true,
+  sourceFingerprint: true,
+} satisfies Prisma.TransactionSelect;
+
 type SelectedTransactionRow = Prisma.TransactionGetPayload<{ select: typeof recordListSelect }>;
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
+function buildImportBatchExistsSql(draftId: string): Prisma.Sql {
+  return Prisma.sql`EXISTS (
+    SELECT 1
+    FROM "ImportDraftRow" r
+    WHERE r.draft_id = ${draftId}
+      AND r.status IN ('READY', 'POSSIBLE_DUPLICATE')
+      AND r.user_decision = 'KEEP'
+      AND r.source_fingerprint = t.source_fingerprint
+  )`;
+}
+
+function buildImportBatchOrderSql(sort: RecordSort | undefined): Prisma.Sql {
+  if (sort === "amount-desc") {
+    return Prisma.sql`t.amount_fen DESC, t.occurred_at DESC, t.created_at DESC, t.id ASC`;
+  }
+  if (sort === "amount-asc") {
+    return Prisma.sql`t.amount_fen ASC, t.occurred_at DESC, t.created_at DESC, t.id ASC`;
+  }
+  return Prisma.sql`t.occurred_at DESC, t.created_at DESC, t.id ASC`;
+}
+
+function buildUnencryptedBatchWhereSql(input: {
+  householdId: string;
+  importBatch: CompletedImportBatchQuery;
+  ledgerId?: string;
+  memberIds: string[];
+  rangeBounds: { from: Date; to: Date };
+  type?: RecordTypeFilter;
+  categoryId?: string;
+  amountFilter?: RecordAmountFilter;
+  search?: string;
+  searchCategoryIds?: string[];
+}): Prisma.Sql {
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`t.household_id = ${input.householdId}`,
+    Prisma.sql`t.deleted_at IS NULL`,
+    Prisma.sql`t.source = ${input.importBatch.source}`,
+    buildImportBatchExistsSql(input.importBatch.draftId),
+    Prisma.sql`t.occurred_at >= ${input.rangeBounds.from}`,
+    Prisma.sql`t.occurred_at <= ${input.rangeBounds.to}`,
+    Prisma.sql`t.actor_member_id IN (${Prisma.join(input.memberIds)})`,
+  ];
+
+  if (input.ledgerId) {
+    conditions.push(Prisma.sql`t.ledger_id = ${input.ledgerId}`);
+  }
+  if (input.type) {
+    conditions.push(Prisma.sql`t.type = ${toPrismaTransactionType(input.type)}::"TransactionType"`);
+  }
+  if (input.categoryId) {
+    conditions.push(Prisma.sql`t.category_id = ${input.categoryId}`);
+  }
+  if (input.amountFilter) {
+    if (input.amountFilter.mode === "exact") {
+      conditions.push(Prisma.sql`t.amount_fen = ${input.amountFilter.valueFen}`);
+    } else {
+      if (input.amountFilter.minFen !== undefined) {
+        conditions.push(Prisma.sql`t.amount_fen >= ${input.amountFilter.minFen}`);
+      }
+      if (input.amountFilter.maxFen !== undefined) {
+        conditions.push(Prisma.sql`t.amount_fen <= ${input.amountFilter.maxFen}`);
+      }
+    }
+  }
+
+  const normalizedSearch = input.search?.trim();
+  if (normalizedSearch) {
+    const pattern = `%${escapeLikePattern(normalizedSearch)}%`;
+    const searchBranches: Prisma.Sql[] = [
+      Prisma.sql`t.note ILIKE ${pattern} ESCAPE '\\'`,
+      Prisma.sql`m.member_name ILIKE ${pattern} ESCAPE '\\'`,
+    ];
+    if (input.searchCategoryIds && input.searchCategoryIds.length > 0) {
+      searchBranches.push(Prisma.sql`t.category_id IN (${Prisma.join(input.searchCategoryIds)})`);
+    }
+    conditions.push(Prisma.sql`(${Prisma.join(searchBranches, " OR ")})`);
+  }
+
+  return Prisma.join(conditions, " AND ");
+}
 
 function toRecordType(type: TransactionType): RecordTypeFilter {
   return type === TransactionType.INCOME ? "income" : "expense";
@@ -201,6 +296,7 @@ export type QueryRecordsPageWithSummaryResult = {
   hasNextPage: boolean;
   summary: RecordListSummary;
   selectedRecord: RecordListItem | null;
+  batchActiveCount?: number;
 };
 
 export async function queryRecordsPageWithSummary({
@@ -215,6 +311,7 @@ export async function queryRecordsPageWithSummary({
   search,
   searchCategoryIds,
   amountFilter,
+  importBatch,
   pageSize,
   pageNumber,
   selectedRecordId,
@@ -233,53 +330,108 @@ export async function queryRecordsPageWithSummary({
         throw new Error("Unauthorized");
       }
       const memberIds = selectMemberIds(householdMembers, actorMemberId);
+      const memberIdSet = new Set(memberIds);
       const matched: SelectedTransactionRow[] = [];
+      let batchActiveCount = 0;
       let afterId: string | undefined;
       let byteCount = 0;
 
       while (true) {
-        const chunk = await tx.transaction.findMany({
-          where: {
-            householdId,
-            deletedAt: null,
-            ...(ledgerId ? { ledgerId } : {}),
-            actorMemberId: { in: memberIds },
-            ...(afterId ? { id: { gt: afterId } } : {}),
-          },
-          orderBy: { id: "asc" },
-          take: ENCRYPTED_SCAN_BATCH_SIZE,
-          select: recordListSelect,
-        });
-        byteCount += Buffer.byteLength(JSON.stringify(chunk), "utf8");
-        if (byteCount > MAX_FINANCIAL_SCAN_BYTES) {
-          throw new EncryptionRequestError("ENCRYPTION_BUDGET");
-        }
-        for (const row of chunk) {
-          if (
-            matchesRecordFilter(
-              {
-                type: row.type,
-                categoryId: row.categoryId,
-                amountFen: row.amountFen,
-                occurredAt: row.occurredAt,
-                note: row.note,
-                actorMemberName: row.actorMember.memberName,
-              },
-              {
-                rangeBounds,
-                type,
-                categoryId,
-                amountFilter,
-                search,
-                searchCategoryIds,
-              },
-            )
-          ) {
-            matched.push(row);
+        if (importBatch) {
+          // Batch mode scans active household rows once so batchActiveCount reflects the whole household.
+          const chunk = await tx.transaction.findMany({
+            where: {
+              householdId,
+              deletedAt: null,
+              ...(afterId ? { id: { gt: afterId } } : {}),
+            },
+            orderBy: { id: "asc" },
+            take: ENCRYPTED_SCAN_BATCH_SIZE,
+            select: recordListSelectWithSource,
+          });
+          byteCount += Buffer.byteLength(JSON.stringify(chunk), "utf8");
+          if (byteCount > MAX_FINANCIAL_SCAN_BYTES) {
+            throw new EncryptionRequestError("ENCRYPTION_BUDGET");
           }
+          for (const row of chunk) {
+            if (!matchesRecordImportBatch(row, importBatch)) {
+              continue;
+            }
+            batchActiveCount += 1;
+            if (ledgerId && row.ledgerId !== ledgerId) continue;
+            if (!memberIdSet.has(row.actorMember.id)) continue;
+            if (
+              matchesRecordFilter(
+                {
+                  type: row.type,
+                  categoryId: row.categoryId,
+                  amountFen: row.amountFen,
+                  occurredAt: row.occurredAt,
+                  note: row.note,
+                  actorMemberName: row.actorMember.memberName,
+                  source: row.source,
+                  sourceFingerprint: row.sourceFingerprint,
+                },
+                {
+                  rangeBounds,
+                  type,
+                  categoryId,
+                  amountFilter,
+                  search,
+                  searchCategoryIds,
+                  importBatch,
+                },
+              )
+            ) {
+              matched.push(row);
+            }
+          }
+          if (chunk.length < ENCRYPTED_SCAN_BATCH_SIZE) break;
+          afterId = chunk[chunk.length - 1]!.id;
+        } else {
+          const chunk = await tx.transaction.findMany({
+            where: {
+              householdId,
+              deletedAt: null,
+              ...(ledgerId ? { ledgerId } : {}),
+              actorMemberId: { in: memberIds },
+              ...(afterId ? { id: { gt: afterId } } : {}),
+            },
+            orderBy: { id: "asc" },
+            take: ENCRYPTED_SCAN_BATCH_SIZE,
+            select: recordListSelect,
+          });
+          byteCount += Buffer.byteLength(JSON.stringify(chunk), "utf8");
+          if (byteCount > MAX_FINANCIAL_SCAN_BYTES) {
+            throw new EncryptionRequestError("ENCRYPTION_BUDGET");
+          }
+          for (const row of chunk) {
+            if (
+              matchesRecordFilter(
+                {
+                  type: row.type,
+                  categoryId: row.categoryId,
+                  amountFen: row.amountFen,
+                  occurredAt: row.occurredAt,
+                  note: row.note,
+                  actorMemberName: row.actorMember.memberName,
+                },
+                {
+                  rangeBounds,
+                  type,
+                  categoryId,
+                  amountFilter,
+                  search,
+                  searchCategoryIds,
+                },
+              )
+            ) {
+              matched.push(row);
+            }
+          }
+          if (chunk.length < ENCRYPTED_SCAN_BATCH_SIZE) break;
+          afterId = chunk[chunk.length - 1]!.id;
         }
-        if (chunk.length < ENCRYPTED_SCAN_BATCH_SIZE) break;
-        afterId = chunk[chunk.length - 1].id;
       }
 
       const summary = summarizeRecordRows(matched);
@@ -296,6 +448,7 @@ export async function queryRecordsPageWithSummary({
         hasNextPage,
         summary,
         selectedRecord: selectedRow ? mapTransactionToRecordListItem(selectedRow) : null,
+        ...(importBatch ? { batchActiveCount } : {}),
       };
     }, financialSnapshotOptions);
   }
@@ -310,6 +463,116 @@ export async function queryRecordsPageWithSummary({
       throw new Error("Unauthorized");
     }
     const memberIds = selectMemberIds(householdMembers, actorMemberId);
+
+    if (importBatch) {
+      const batchActiveRows = await tx.$queryRaw<Array<{ count: number }>>(Prisma.sql`
+        SELECT COUNT(*)::int AS "count"
+        FROM "Transaction" t
+        WHERE t.household_id = ${householdId}
+          AND t.deleted_at IS NULL
+          AND t.source = ${importBatch.source}
+          AND ${buildImportBatchExistsSql(importBatch.draftId)}
+      `);
+      const batchActiveCount = Number(batchActiveRows[0]?.count ?? 0);
+
+      if (memberIds.length === 0) {
+        return {
+          records: [],
+          hasNextPage: false,
+          summary: {
+            totalCount: 0,
+            expenseCount: 0,
+            incomeCount: 0,
+            expenseFen: 0,
+            incomeFen: 0,
+            netFen: 0,
+          },
+          selectedRecord: null,
+          batchActiveCount,
+        };
+      }
+
+      const whereSql = buildUnencryptedBatchWhereSql({
+        householdId,
+        importBatch,
+        ledgerId,
+        memberIds,
+        rangeBounds,
+        type,
+        categoryId,
+        amountFilter,
+        search,
+        searchCategoryIds,
+      });
+      const orderSql = buildImportBatchOrderSql(sort);
+
+      const [pageIdRows, groupedRows, selectedIdRows] = await Promise.all([
+        tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT t.id
+          FROM "Transaction" t
+          JOIN "HouseholdMember" m ON m.id = t.actor_member_id
+          WHERE ${whereSql}
+          ORDER BY ${orderSql}
+          OFFSET ${offset}
+          LIMIT ${pageSize + 1}
+        `),
+        tx.$queryRaw<Array<{ type: TransactionType; count: number; sum: bigint }>>(Prisma.sql`
+          SELECT t.type, COUNT(*)::int AS "count", COALESCE(SUM(t.amount_fen), 0)::bigint AS "sum"
+          FROM "Transaction" t
+          JOIN "HouseholdMember" m ON m.id = t.actor_member_id
+          WHERE ${whereSql}
+          GROUP BY t.type
+        `),
+        selectedRecordId
+          ? tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+              SELECT t.id
+              FROM "Transaction" t
+              JOIN "HouseholdMember" m ON m.id = t.actor_member_id
+              WHERE ${whereSql}
+                AND t.id = ${selectedRecordId}
+              LIMIT 1
+            `)
+          : Promise.resolve([] as Array<{ id: string }>),
+      ]);
+
+      const hasNextPage = pageIdRows.length > pageSize;
+      const pageIds = pageIdRows.slice(0, pageSize).map((row) => row.id);
+      const selectedId = selectedIdRows[0]?.id ?? null;
+      const hydrateIds = Array.from(new Set([...pageIds, ...(selectedId ? [selectedId] : [])]));
+
+      const hydratedRows =
+        hydrateIds.length > 0
+          ? await tx.transaction.findMany({
+              where: { id: { in: hydrateIds } },
+              select: recordListSelect,
+            })
+          : [];
+      const rowById = new Map(hydratedRows.map((row) => [row.id, row]));
+      const records = pageIds
+        .map((id) => rowById.get(id))
+        .filter((row): row is SelectedTransactionRow => Boolean(row))
+        .map(mapTransactionToRecordListItem);
+      const selectedRecord =
+        selectedId && rowById.has(selectedId)
+          ? mapTransactionToRecordListItem(rowById.get(selectedId)!)
+          : null;
+      const summary = summarizeRecordGroups(
+        groupedRows.map((group) => {
+          const sum = Number(group.sum);
+          if (!Number.isSafeInteger(sum)) {
+            throw new Error("Record summary exceeds safe integer range");
+          }
+          return {
+            type: group.type,
+            _sum: { amountFen: sum },
+            _count: { _all: Number(group.count) },
+          };
+        }),
+      );
+
+      return { records, hasNextPage, summary, selectedRecord, batchActiveCount };
+    }
+
     const transactionWhere = buildRecordFilterWhere({
       householdId,
       ledgerId,

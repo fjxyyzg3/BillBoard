@@ -128,6 +128,13 @@ export type RecordFilterCandidate = {
   occurredAt: Date;
   note: string | null;
   actorMemberName: string;
+  source?: string | null;
+  sourceFingerprint?: string | null;
+};
+
+export type RecordImportBatchMemoryFilter = {
+  source: string;
+  fingerprints?: ReadonlySet<string>;
 };
 
 export type RecordMemoryFilter = {
@@ -140,12 +147,28 @@ export type RecordMemoryFilter = {
   amountFilter?: RecordAmountFilter;
   search?: string;
   searchCategoryIds?: string[];
+  importBatch?: RecordImportBatchMemoryFilter;
 };
+
+export function matchesRecordImportBatch(
+  row: Pick<RecordFilterCandidate, "source" | "sourceFingerprint">,
+  importBatch: RecordImportBatchMemoryFilter,
+): boolean {
+  return (
+    row.source === importBatch.source &&
+    typeof row.sourceFingerprint === "string" &&
+    Boolean(importBatch.fingerprints?.has(row.sourceFingerprint))
+  );
+}
 
 export function matchesRecordFilter(
   row: RecordFilterCandidate,
   filter: RecordMemoryFilter,
 ): boolean {
+  if (filter.importBatch && !matchesRecordImportBatch(row, filter.importBatch)) {
+    return false;
+  }
+
   if (row.occurredAt < filter.rangeBounds.from || row.occurredAt > filter.rangeBounds.to) {
     return false;
   }

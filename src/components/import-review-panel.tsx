@@ -12,7 +12,8 @@ import { BottomSheet } from "@/components/bottom-sheet";
 import { IosSelect } from "@/components/ios-select";
 import styles from "./finance-b2.module.css";
 import { confirmImportMappingNavigation, registerImportReviewHistoryGuard } from "@/components/import-review-history-guard";
-import { getCategoryDisplayName, getMessages, type Locale } from "@/lib/i18n";
+import { getCategoryDisplayName, getLedgerDisplayName, getMessages, type Locale } from "@/lib/i18n";
+import { getDuplicateCandidatesConfidence } from "@/lib/imports/cross-source-dedupe";
 import type { ImportDraftRowSummary } from "@/lib/imports/drafts";
 import { buildImportReviewHref, canDecideImportRow, importReviewStatuses, isLockedImportRefund, type ImportReviewStatus } from "@/lib/imports/review";
 import { ALIPAY_FULLY_REFUNDED, ALIPAY_SOURCE, CMB_FULLY_REFUNDED, CMB_SOURCE, SUI_SHOU_JI_SOURCE, WECHAT_FULLY_REFUNDED, WECHAT_PAY_SOURCE } from "@/lib/imports/types";
@@ -28,6 +29,8 @@ type Props = {
   source: string;
   rows: ReviewRow[];
   members: Array<{ id: string; memberName: string }>;
+  allMembers?: Array<{ id: string; memberName: string; isFormer?: boolean }>;
+  ledgers?: Array<{ id: string; name: string; archivedAt: string | null }>;
   status: ImportReviewStatus;
   page: number;
   pageCount: number;
@@ -36,7 +39,7 @@ type Props = {
   needsMemberMapping: boolean;
 };
 
-export function ImportReviewPanel({ draftId, locale, source, rows, members, status, page, pageCount, total, needsMapping, needsMemberMapping }: Props) {
+export function ImportReviewPanel({ draftId, locale, source, rows, members, allMembers, ledgers = [], status, page, pageCount, total, needsMapping, needsMemberMapping }: Props) {
   const router = useRouter();
   const { hidden: amountsHidden } = useAmountVisibility();
   const displayAmount = (fen: number) => (amountsHidden ? MASKED_AMOUNT_TEXT : formatFen(fen));
@@ -55,7 +58,20 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
   const [originalOpen, setOriginalOpen] = useState(false);
   const originalRequest = useRef(0);
   const originalTriggerRef = useRef<HTMLButtonElement>(null);
-  const memberNames = new Map(members.map((member) => [member.id, member.memberName]));
+  const memberNames = new Map(
+    (allMembers && allMembers.length > 0 ? allMembers : members).map((member) => [
+      member.id,
+      "isFormer" in member && member.isFormer
+        ? `${member.memberName}${messages.common.formerMember}`
+        : member.memberName,
+    ]),
+  );
+  const ledgerNames = new Map(
+    ledgers.map((ledger) => [
+      ledger.id,
+      `${getLedgerDisplayName(ledger.name, locale)}${ledger.archivedAt ? labels.candidateArchivedLedger : ""}`,
+    ]),
+  );
 
   const saveChanges = useCallback(async () => {
     const decisions = Object.entries(dirtyRef.current).map(([rowId, decision]) => ({ rowId, decision }));
@@ -292,6 +308,10 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
             const editable = canDecideImportRow(row);
             const decision = choices[row.id] ?? row.userDecision;
             const reason = rowReason(row);
+            const rowConfidence =
+              row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE
+                ? getDuplicateCandidatesConfidence(row.duplicateCandidates)
+                : null;
             const StatusIcon = row.status === ImportDraftRowStatus.NEEDS_MAPPING || row.status === ImportDraftRowStatus.INVALID
               ? CircleAlert
               : row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE || row.status === ImportDraftRowStatus.SOURCE_DUPLICATE
@@ -299,20 +319,79 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
                 : row.status === ImportDraftRowStatus.USER_SKIPPED
                   ? CircleMinus
                   : CircleCheck;
-            const statusTone = row.status === ImportDraftRowStatus.NEEDS_MAPPING || row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE
-              ? "bg-amber-50 text-amber-900"
-              : row.status === ImportDraftRowStatus.INVALID
-                ? "bg-red-50 text-red-700"
-                : row.status === ImportDraftRowStatus.READY
-                  ? "bg-emerald-50 text-emerald-700"
-                  : "bg-stone-100 text-stone-600";
-            const candidate = (item: ReviewRow["duplicateCandidates"][number]) => (
-              <div className="space-y-1 rounded-xl bg-white p-3 text-xs text-stone-600" key={item.id}>
-                <p className="font-medium text-stone-800">{labels.duplicateCandidate}</p>
-                <p>{reviewDate(item.occurredAt)} · {displayAmount(item.amountFen)} · {item.type === "INCOME" ? messages.common.income : messages.common.expense} · {sourceLabel(item.source)}</p>
-                <button className="min-h-11 rounded-xl border border-[var(--bb-warm-line)] px-3 py-2 font-medium text-[var(--bb-ink)]" onClick={(event) => void showOriginal(row.id, item.id, event.currentTarget)} type="button">{labels.viewOriginalRecord}</button>
-              </div>
-            );
+            const statusTone = row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE && rowConfidence === "low"
+              ? "bg-sky-50 text-sky-900"
+              : row.status === ImportDraftRowStatus.NEEDS_MAPPING || row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE
+                ? "bg-amber-50 text-amber-900"
+                : row.status === ImportDraftRowStatus.INVALID
+                  ? "bg-red-50 text-red-700"
+                  : row.status === ImportDraftRowStatus.READY
+                    ? "bg-emerald-50 text-emerald-700"
+                    : "bg-stone-100 text-stone-600";
+            const rowStatusBadge =
+              row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE && rowConfidence === "high"
+                ? labels.duplicateHighBadge
+                : row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE && rowConfidence === "low"
+                  ? labels.duplicateLowBadge
+                  : statusLabel(row.status);
+            const candidate = (item: ReviewRow["duplicateCandidates"][number]) => {
+              const confidence = item.confidence ?? "high";
+              const reasons = item.reasons ?? [];
+              const candidateMember = item.actorMemberId ? memberNames.get(item.actorMemberId) : null;
+              const candidateLedger = item.ledgerId ? ledgerNames.get(item.ledgerId) : null;
+              const metaParts = [
+                candidateMember ? `${labels.candidateMember}: ${candidateMember}` : null,
+                candidateLedger ? `${labels.candidateLedger}: ${candidateLedger}` : null,
+              ].filter((part): part is string => Boolean(part));
+              return (
+                <div
+                  className={`min-w-0 space-y-2 rounded-xl border p-3 text-xs text-stone-700 ${confidence === "high" ? "border-amber-200/80 bg-amber-50/40" : "border-sky-200/80 bg-sky-50/40"}`}
+                  data-candidate-confidence={confidence}
+                  data-testid="import-duplicate-candidate"
+                  key={item.id}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-[var(--bb-ink)]">{labels.duplicateCandidate}</span>
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${confidence === "high" ? "bg-amber-100 text-amber-900" : "bg-sky-100 text-sky-900"}`}>
+                        {confidence === "high" ? labels.confidenceHigh : labels.confidenceLow}
+                      </span>
+                    </div>
+                    <span className="font-medium tabular-nums text-[var(--bb-ink)]">{displayAmount(item.amountFen)}</span>
+                  </div>
+                  {reasons.length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {reasons.map((reasonKey) => (
+                        <span
+                          className="rounded-md bg-white/85 px-1.5 py-0.5 text-[11px] text-stone-600 ring-1 ring-inset ring-stone-200/80"
+                          key={reasonKey}
+                        >
+                          {labels.duplicateReasons[reasonKey]}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <p className="break-words text-stone-600">
+                    {reviewDate(item.occurredAt)} · {item.type === "INCOME" ? messages.common.income : messages.common.expense} · {sourceLabel(item.source)}
+                  </p>
+                  {metaParts.length > 0 ? (
+                    <p className="break-words text-stone-600">{metaParts.join(" · ")}</p>
+                  ) : null}
+                  {item.note ? (
+                    <p className="break-words text-stone-600">
+                      {labels.candidateNote}: {item.note}
+                    </p>
+                  ) : null}
+                  <button
+                    className="min-h-11 rounded-xl border border-[var(--bb-warm-line)] bg-white px-3 py-2 font-medium text-[var(--bb-ink)] transition hover:bg-[var(--bb-warm-surface)]"
+                    onClick={(event) => void showOriginal(row.id, item.id, event.currentTarget)}
+                    type="button"
+                  >
+                    {labels.viewOriginalRecord}
+                  </button>
+                </div>
+              );
+            };
             return (
               <div className={`${styles.reviewCard} min-w-0 space-y-3 border p-3 sm:p-4`} data-row-id={row.id} data-testid="import-review-row" key={row.id}>
                 <div className="flex items-start justify-between gap-3">
@@ -327,7 +406,7 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 font-medium ${statusTone}`}>
-                    <StatusIcon aria-hidden="true" size={13} />{statusLabel(row.status)}
+                    <StatusIcon aria-hidden="true" size={13} />{rowStatusBadge}
                   </span>
                   <span className="text-[var(--bb-muted)]">{labels.rowDetail} #{row.rowNumber}</span>
                 </div>
@@ -335,8 +414,25 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
                   {source === CMB_SOURCE && !isLockedImportRefund(row) && row.refundOriginalAmountFen != null && row.amountFen !== null && row.refundOriginalAmountFen > row.amountFen ? <p className="text-stone-800">
                     {labels.refundNetAmount(displayAmount(row.refundOriginalAmountFen), displayAmount(row.refundOriginalAmountFen - row.amountFen), displayAmount(row.amountFen))}
                   </p> : null}
+                  {rowConfidence === "high" ? <p className="text-amber-800">{labels.duplicateHighHint}</p> : null}
+                  {rowConfidence === "low" ? <p className="text-sky-900">{labels.duplicateLowHint}</p> : null}
                   {reason ? <p className="text-amber-800">{reason}</p> : null}
                 </div>
+                {row.duplicateCandidates.length > 0 ? (
+                  <div className="min-w-0 space-y-2" data-testid="import-duplicate-candidates">
+                    {row.duplicateCandidates.slice(0, 3).map(candidate)}
+                    {row.duplicateCandidates.length > 3 ? (
+                      <details className="space-y-2">
+                        <summary className="min-h-11 cursor-pointer py-2 text-xs font-medium text-[var(--bb-ink)]">
+                          {labels.showMoreCandidates(row.duplicateCandidates.length - 3)}
+                        </summary>
+                        <div className="space-y-2">
+                          {row.duplicateCandidates.slice(3).map(candidate)}
+                        </div>
+                      </details>
+                    ) : null}
+                  </div>
+                ) : null}
                 {editable ? <div className="grid grid-cols-2 gap-2">
                   {[ImportRowDecision.KEEP, ImportRowDecision.SKIP].map((value) => <label className={`relative flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--bb-primary)] ${decision === value ? value === ImportRowDecision.KEEP ? "border-[var(--bb-primary)] bg-[var(--bb-accent-soft)] text-[var(--bb-accent-ink)]" : "border-stone-500 bg-stone-200 text-stone-900" : "border-[var(--bb-warm-line)] bg-white text-[var(--bb-muted)]"}`} key={value}>
                     <input checked={decision === value} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" name={`decision:${row.id}`} onChange={() => {
@@ -360,13 +456,6 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
                     <p>{messages.common.who}: {memberNames.get(row.actorMemberId || "") || row.actorExternalName || row.rawMember || "-"} · {messages.common.createdBy}: {memberNames.get(row.createdByMemberId || "") || row.creatorExternalName || row.rawCreatedBy || "-"}</p>
                     <p>{labels.source}: {sourceLabel(source)}</p>
                     <p className="whitespace-pre-wrap">{messages.common.note}: {row.note || messages.common.noNote}</p>
-                    {row.duplicateCandidates.length > 0 ? <div className="space-y-2">
-                      {row.duplicateCandidates.slice(0, 3).map(candidate)}
-                      {row.duplicateCandidates.length > 3 ? <details className="space-y-2">
-                        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-[var(--bb-ink)]">{labels.showMoreCandidates(row.duplicateCandidates.length - 3)}</summary>
-                        {row.duplicateCandidates.slice(3).map(candidate)}
-                      </details> : null}
-                    </div> : null}
                   </div>
                 </details>
               </div>

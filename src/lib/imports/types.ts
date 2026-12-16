@@ -28,6 +28,8 @@ export type ImportSource =
   | typeof ALIPAY_SOURCE
   | typeof CMB_SOURCE;
 
+export type PaymentChannelHint = "cmb";
+
 export type HouseholdMemberOption = {
   id: string;
   memberName: string;
@@ -39,6 +41,7 @@ export type ImportedRawFingerprintInput = {
   memberName: string;
   note: string;
   occurredAtText: string;
+  paymentChannelHint?: PaymentChannelHint;
   primaryCategory: string;
   rawAccount: string;
   rawCurrency: string;
@@ -56,6 +59,7 @@ export type ParsedImportRow = {
   occurredAt: Date;
   occurredAtDate: string;
   occurredAtText: string;
+  paymentChannelHint?: PaymentChannelHint;
   primaryCategory: string;
   rawAmount: string;
   rawCreatedBy: string;

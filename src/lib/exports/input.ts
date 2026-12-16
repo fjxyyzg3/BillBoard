@@ -20,6 +20,7 @@ const filtersSchema = z.object({
   categoryId: z.string().trim().min(1).max(128).optional(),
   search: z.string().optional(),
   amountFilter: amountFilterSchema.optional(),
+  importDraftId: z.string().trim().min(1).max(128).optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.search !== undefined && value.search.trim().length > MAX_RECORD_SEARCH_LENGTH) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["search"], message: "Search too long" });
@@ -40,6 +41,7 @@ export type RecordExportFilters = {
   categoryId?: string;
   search?: string;
   amountFilter?: RecordAmountFilter;
+  importDraftId?: string;
 };
 
 function normalizeFilters(raw: z.infer<typeof filtersSchema> | undefined): RecordExportFilters | undefined {
@@ -50,6 +52,7 @@ function normalizeFilters(raw: z.infer<typeof filtersSchema> | undefined): Recor
     ...(raw.categoryId ? { categoryId: raw.categoryId } : {}),
     ...(search ? { search } : {}),
     ...(raw.amountFilter ? { amountFilter: raw.amountFilter } : {}),
+    ...(raw.importDraftId ? { importDraftId: raw.importDraftId } : {}),
   };
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
