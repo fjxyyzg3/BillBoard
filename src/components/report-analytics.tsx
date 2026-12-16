@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { IosSelect } from "@/components/ios-select";
 import { ReportCalendar, ReportCategoryTrends, ReportCumulative, ReportDistribution } from "@/components/report-analytics-charts";
 import {
@@ -16,9 +17,9 @@ export type { ReportAnalyticsLinks } from "@/components/report-analytics-shared"
 type ReportAnalyticsProps = { report: ReportAnalyticsData; range: ReportRangeSelection; locale: Locale; links: ReportAnalyticsLinks };
 type AnalysisView = "comparison" | "categories" | "calendar" | "cumulative" | "annual" | "distribution";
 
-function PeriodComparison({ report, comparison, title, links, currentLinks, locale }: {
+function PeriodComparison({ report, comparison, title, links, currentLinks, locale, hidden }: {
   report: ReportAnalyticsData; comparison: AnalyticsComparison; title: string;
-  links: ReportPeriodLinks | null; currentLinks: ReportPeriodLinks; locale: Locale;
+  links: ReportPeriodLinks | null; currentLinks: ReportPeriodLinks; locale: Locale; hidden: boolean;
 }) {
   const labels = getMessages(locale).home.analytics;
   const metrics = [
@@ -41,10 +42,10 @@ function PeriodComparison({ report, comparison, title, links, currentLinks, loca
               <div className="min-w-0 space-y-2 py-3 first:pt-0 last:pb-0" key={metric.key}>
                 <p className="text-sm font-medium">{metric.title}</p>
                 <div className="grid min-w-0 grid-cols-2 gap-3 text-sm tabular-nums">
-                  <div className="min-w-0"><p className="mb-1 text-xs text-[var(--bb-muted)]">{labels.current}</p><AnalysisValue className="break-words font-semibold" href={currentLinks[metric.href]}>{analysisMoney(metric.current, locale)}</AnalysisValue></div>
-                  <div className="min-w-0"><p className="mb-1 text-xs text-[var(--bb-muted)]">{title}</p><AnalysisValue className="break-words" href={links?.[metric.href]}>{analysisMoney(metric.previous ?? 0, locale)}</AnalysisValue></div>
+                  <div className="min-w-0"><p className="mb-1 text-xs text-[var(--bb-muted)]">{labels.current}</p><AnalysisValue className="break-words font-semibold" href={currentLinks[metric.href]}>{analysisMoney(metric.current, locale, hidden)}</AnalysisValue></div>
+                  <div className="min-w-0"><p className="mb-1 text-xs text-[var(--bb-muted)]">{title}</p><AnalysisValue className="break-words" href={links?.[metric.href]}>{analysisMoney(metric.previous ?? 0, locale, hidden)}</AnalysisValue></div>
                 </div>
-                {change.deltaFen !== null ? <p className="text-xs tabular-nums text-[var(--bb-muted)]">{labels.delta} <strong className="font-medium text-[var(--bb-ink)]">{analysisDelta(change.deltaFen, locale)}</strong>{change.ratio !== null ? ` (${change.ratio > 0 ? "+" : ""}${analysisPercent(change.ratio, locale)})` : ""}</p> : null}
+                {change.deltaFen !== null ? <p className="text-xs tabular-nums text-[var(--bb-muted)]">{labels.delta} <strong className="font-medium text-[var(--bb-ink)]">{analysisDelta(change.deltaFen, locale, hidden)}</strong>{change.ratio !== null ? ` (${change.ratio > 0 ? "+" : ""}${analysisPercent(change.ratio, locale)})` : ""}</p> : null}
               </div>
             );
           })}
@@ -54,7 +55,7 @@ function PeriodComparison({ report, comparison, title, links, currentLinks, loca
   );
 }
 
-function MonthlyReview({ report, locale, links }: Omit<ReportAnalyticsProps, "range">) {
+function MonthlyReview({ report, locale, links, hidden }: Omit<ReportAnalyticsProps, "range"> & { hidden: boolean }) {
   const labels = getMessages(locale).home.analytics;
   const largestChange = report.comparisons.previous.availability === "available"
     ? report.categoryChanges.expense.filter((item) => item.deltaFen !== null && item.deltaFen !== 0)
@@ -66,9 +67,9 @@ function MonthlyReview({ report, locale, links }: Omit<ReportAnalyticsProps, "ra
       <p className="mt-1 text-xs text-[var(--bb-muted)]">{labels.monthlyFacts}</p>
       {report.summary.transactionCount === 0 ? <p className="mt-3 text-sm">{labels.noData}</p> : (
         <ul className="mt-3 space-y-3 text-sm leading-6">
-          <li><AnalysisValue href={links.current.all}>{labels.monthlyTotals(analysisMoney(report.summary.incomeFen, locale), analysisMoney(report.summary.expenseFen, locale), analysisMoney(report.summary.netFen, locale))}</AnalysisValue></li>
-          {largestChange ? <li><AnalysisValue href={analysisRecordHref(links.current.expense, { category: largestChange.categoryId })}>{labels.monthlyChange(getCategoryDisplayName(largestChange.categoryName, locale), analysisDelta(largestChange.deltaFen!, locale))}</AnalysisValue></li> : null}
-          {report.distribution.maxFen !== null ? <li><AnalysisValue href={links.maximumExpense}>{labels.monthlyMaximum(analysisMoney(report.distribution.maxFen, locale))}</AnalysisValue></li> : null}
+          <li><AnalysisValue href={links.current.all}>{labels.monthlyTotals(analysisMoney(report.summary.incomeFen, locale, hidden), analysisMoney(report.summary.expenseFen, locale, hidden), analysisMoney(report.summary.netFen, locale, hidden))}</AnalysisValue></li>
+          {largestChange ? <li><AnalysisValue href={analysisRecordHref(links.current.expense, { category: largestChange.categoryId })}>{labels.monthlyChange(getCategoryDisplayName(largestChange.categoryName, locale), analysisDelta(largestChange.deltaFen!, locale, hidden))}</AnalysisValue></li> : null}
+          {report.distribution.maxFen !== null ? <li><AnalysisValue href={links.maximumExpense}>{labels.monthlyMaximum(analysisMoney(report.distribution.maxFen, locale, hidden))}</AnalysisValue></li> : null}
           {report.distribution.topFiveShare !== null ? <li><AnalysisValue href={links.current.expense}>{labels.monthlyConcentration(Math.min(5, report.distribution.expenseCount), analysisPercent(report.distribution.topFiveShare, locale))}</AnalysisValue></li> : null}
         </ul>
       )}
@@ -76,7 +77,7 @@ function MonthlyReview({ report, locale, links }: Omit<ReportAnalyticsProps, "ra
   );
 }
 
-function CategoryChanges({ report, type, locale, links }: Omit<ReportAnalyticsProps, "range"> & { type: AnalyticsTransactionType }) {
+function CategoryChanges({ report, type, locale, links, hidden }: Omit<ReportAnalyticsProps, "range"> & { type: AnalyticsTransactionType; hidden: boolean }) {
   const labels = getMessages(locale).home.analytics;
   const rows = report.categoryChanges[type];
   const maximum = Math.max(1, ...rows.flatMap((row) => [row.current.amountFen, row.previous.amountFen]));
@@ -89,7 +90,7 @@ function CategoryChanges({ report, type, locale, links }: Omit<ReportAnalyticsPr
             <li className="space-y-3 py-4 first:pt-0" key={row.categoryId}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <h3 className="font-semibold">{getCategoryDisplayName(row.categoryName, locale)}</h3>
-                {row.deltaFen !== null ? <p className="text-sm tabular-nums">{analysisDelta(row.deltaFen, locale)}{row.ratio !== null ? <span className="ml-2 text-xs text-[var(--bb-muted)]">{row.ratio > 0 ? "+" : ""}{analysisPercent(row.ratio, locale)}</span> : null}</p> : null}
+                {row.deltaFen !== null ? <p className="text-sm tabular-nums">{analysisDelta(row.deltaFen, locale, hidden)}{row.ratio !== null ? <span className="ml-2 text-xs text-[var(--bb-muted)]">{row.ratio > 0 ? "+" : ""}{analysisPercent(row.ratio, locale)}</span> : null}</p> : null}
               </div>
               {(["current", "previous"] as const).map((period) => {
                 const values = row[period];
@@ -99,8 +100,8 @@ function CategoryChanges({ report, type, locale, links }: Omit<ReportAnalyticsPr
                     <p className="pt-0.5 text-xs text-[var(--bb-muted)]">{labels[period]}</p>
                     <div className="min-w-0 space-y-1.5">
                       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm tabular-nums">
-                        <AnalysisValue href={values.transactionCount > 0 && href ? analysisRecordHref(href, { category: row.categoryId }) : undefined}>{analysisMoney(values.amountFen, locale)}</AnalysisValue>
-                        <span className="text-xs text-[var(--bb-muted)]">{labels.transactions(formatLocaleNumber(values.transactionCount, locale))} · {labels.average} {values.averageFen === null ? "—" : analysisMoney(values.averageFen, locale)}</span>
+                        <AnalysisValue href={values.transactionCount > 0 && href ? analysisRecordHref(href, { category: row.categoryId }) : undefined}>{analysisMoney(values.amountFen, locale, hidden)}</AnalysisValue>
+                        <span className="text-xs text-[var(--bb-muted)]">{labels.transactions(formatLocaleNumber(values.transactionCount, locale))} · {labels.average} {values.averageFen === null ? "—" : analysisMoney(values.averageFen, locale, hidden)}</span>
                       </div>
                       <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[var(--bb-warm-surface)]"><div className={`h-full rounded-full ${period === "current" ? "bg-[var(--bb-primary)]" : "bg-[var(--bb-line-strong)]"}`} style={{ width: `${values.amountFen / maximum * 100}%` }} /></div>
                     </div>
@@ -116,6 +117,7 @@ function CategoryChanges({ report, type, locale, links }: Omit<ReportAnalyticsPr
 }
 
 export function ReportAnalytics({ report, range, locale, links }: ReportAnalyticsProps) {
+  const { hidden } = useAmountVisibility();
   const [view, setView] = useState<AnalysisView>("comparison");
   const [transactionType, setTransactionType] = useState<AnalyticsTransactionType>("expense");
   const labels = getMessages(locale).home.analytics;
@@ -127,8 +129,8 @@ export function ReportAnalytics({ report, range, locale, links }: ReportAnalytic
       </header>
       {view === "categories" || view === "annual" ? <IosSelect aria-label={labels.transactionType} className="w-full sm:w-48" onChange={(event) => setTransactionType(event.target.value as AnalyticsTransactionType)} options={[{ value: "expense", label: labels.expense }, { value: "income", label: labels.income }]} value={transactionType} variant="pill" /> : null}
       <div key={view}>
-        {view === "comparison" ? <div className="space-y-4"><div className="grid items-start gap-4 lg:grid-cols-2"><PeriodComparison report={report} comparison={report.comparisons.previous} title={labels.previous} links={links.previous} currentLinks={links.current} locale={locale} /><PeriodComparison report={report} comparison={report.comparisons.yearAgo} title={labels.yearAgo} links={links.yearOverYear} currentLinks={links.current} locale={locale} /></div>{range.mode === "month" ? <MonthlyReview report={report} locale={locale} links={links} /> : null}<p className="text-xs leading-5 text-[var(--bb-muted)]">{labels.netNote}</p></div> : null}
-        {view === "categories" ? <CategoryChanges report={report} type={transactionType} locale={locale} links={links} /> : null}
+        {view === "comparison" ? <div className="space-y-4"><div className="grid items-start gap-4 lg:grid-cols-2"><PeriodComparison hidden={hidden} report={report} comparison={report.comparisons.previous} title={labels.previous} links={links.previous} currentLinks={links.current} locale={locale} /><PeriodComparison hidden={hidden} report={report} comparison={report.comparisons.yearAgo} title={labels.yearAgo} links={links.yearOverYear} currentLinks={links.current} locale={locale} /></div>{range.mode === "month" ? <MonthlyReview hidden={hidden} report={report} locale={locale} links={links} /> : null}<p className="text-xs leading-5 text-[var(--bb-muted)]">{labels.netNote}</p></div> : null}
+        {view === "categories" ? <CategoryChanges hidden={hidden} report={report} type={transactionType} locale={locale} links={links} /> : null}
         {view === "calendar" ? <ReportCalendar report={report} locale={locale} links={links} /> : null}
         {view === "cumulative" ? <ReportCumulative report={report} locale={locale} links={links} /> : null}
         {view === "annual" ? <ReportCategoryTrends report={report} type={transactionType} locale={locale} links={links} /> : null}

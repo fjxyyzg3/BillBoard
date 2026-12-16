@@ -16,7 +16,9 @@ import { getCategoryDisplayName, getMessages, type Locale } from "@/lib/i18n";
 import type { ImportDraftRowSummary } from "@/lib/imports/drafts";
 import { buildImportReviewHref, canDecideImportRow, importReviewStatuses, isLockedImportRefund, type ImportReviewStatus } from "@/lib/imports/review";
 import { ALIPAY_FULLY_REFUNDED, ALIPAY_SOURCE, CMB_FULLY_REFUNDED, CMB_SOURCE, SUI_SHOU_JI_SOURCE, WECHAT_FULLY_REFUNDED, WECHAT_PAY_SOURCE } from "@/lib/imports/types";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { formatFen } from "@/lib/money";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 
 type ReviewRow = Omit<ImportDraftRowSummary, "occurredAt"> & { occurredAt: string | null };
 type OriginalRecord = Extract<Awaited<ReturnType<typeof getImportCandidateDetail>>, { success: true }> ["record"];
@@ -36,6 +38,8 @@ type Props = {
 
 export function ImportReviewPanel({ draftId, locale, source, rows, members, status, page, pageCount, total, needsMapping, needsMemberMapping }: Props) {
   const router = useRouter();
+  const { hidden: amountsHidden } = useAmountVisibility();
+  const displayAmount = (fen: number) => (amountsHidden ? MASKED_AMOUNT_TEXT : formatFen(fen));
   const messages = getMessages(locale);
   const labels = messages.import;
   const formRef = useRef<HTMLFormElement>(null);
@@ -305,7 +309,7 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
             const candidate = (item: ReviewRow["duplicateCandidates"][number]) => (
               <div className="space-y-1 rounded-xl bg-white p-3 text-xs text-stone-600" key={item.id}>
                 <p className="font-medium text-stone-800">{labels.duplicateCandidate}</p>
-                <p>{reviewDate(item.occurredAt)} · {formatFen(item.amountFen)} · {item.type === "INCOME" ? messages.common.income : messages.common.expense} · {sourceLabel(item.source)}</p>
+                <p>{reviewDate(item.occurredAt)} · {displayAmount(item.amountFen)} · {item.type === "INCOME" ? messages.common.income : messages.common.expense} · {sourceLabel(item.source)}</p>
                 <button className="min-h-11 rounded-xl border border-[var(--bb-warm-line)] px-3 py-2 font-medium text-[var(--bb-ink)]" onClick={(event) => void showOriginal(row.id, item.id, event.currentTarget)} type="button">{labels.viewOriginalRecord}</button>
               </div>
             );
@@ -317,7 +321,7 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
                     <p className="mt-1 break-words text-xs leading-relaxed text-[var(--bb-muted)]">{row.occurredAt ? reviewDate(row.occurredAt) : "-"}</p>
                   </div>
                   <div className="min-w-0 max-w-[50%] shrink-0 text-right">
-                    <p className={`break-all text-base font-medium tabular-nums ${row.transactionType === "INCOME" ? "text-[var(--bb-income-ink)]" : "text-[var(--bb-ink)]"}`}>{row.amountFen === null ? "-" : formatFen(row.amountFen)}</p>
+                    <p className={`break-all text-base font-medium tabular-nums ${!amountsHidden && row.transactionType === "INCOME" ? "text-[var(--bb-income-ink)]" : "text-[var(--bb-ink)]"}`}>{row.amountFen === null ? "-" : displayAmount(row.amountFen)}</p>
                     <p className="mt-1 text-xs text-[var(--bb-muted)]">{row.transactionType === "INCOME" ? messages.common.income : row.transactionType === "EXPENSE" ? messages.common.expense : "-"}</p>
                   </div>
                 </div>
@@ -329,7 +333,7 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
                 </div>
                 <div className="space-y-1 break-words text-xs leading-relaxed text-[var(--bb-muted)]">
                   {source === CMB_SOURCE && !isLockedImportRefund(row) && row.refundOriginalAmountFen != null && row.amountFen !== null && row.refundOriginalAmountFen > row.amountFen ? <p className="text-stone-800">
-                    {labels.refundNetAmount(formatFen(row.refundOriginalAmountFen), formatFen(row.refundOriginalAmountFen - row.amountFen), formatFen(row.amountFen))}
+                    {labels.refundNetAmount(displayAmount(row.refundOriginalAmountFen), displayAmount(row.refundOriginalAmountFen - row.amountFen), displayAmount(row.amountFen))}
                   </p> : null}
                   {reason ? <p className="text-amber-800">{reason}</p> : null}
                 </div>
@@ -402,7 +406,7 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, stat
       </form>
       <BottomSheet closeLabel={messages.common.close} onAfterClose={() => setOriginal(null)} onClose={closeOriginal} open={originalOpen} returnFocusRef={originalTriggerRef} title={labels.originalRecordTitle}>
           {original?.loading ? <p role="status">{labels.loadingOriginalRecord}</p> : original?.record ? <div className="space-y-3 break-words text-sm text-[var(--bb-ink)]">
-            <p>{reviewDate(original.record.occurredAt)} · {formatFen(original.record.amountFen)} · {original.record.type === "INCOME" ? messages.common.income : messages.common.expense}</p>
+            <p>{reviewDate(original.record.occurredAt)} · {displayAmount(original.record.amountFen)} · {original.record.type === "INCOME" ? messages.common.income : messages.common.expense}</p>
             <p>{messages.common.category}: {getCategoryDisplayName(original.record.categoryName, locale)}</p>
             <p>{messages.common.who}: {original.record.actorMemberName}</p>
             <p>{messages.common.createdBy}: {original.record.createdByMemberName}</p>

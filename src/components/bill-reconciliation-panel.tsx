@@ -1,17 +1,20 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { useBillReconciliationApplication } from "@/components/bill-analysis-provider";
 import { ReconciliationManualReview } from "@/components/bill-reconciliation-manual-review";
 import { ReconciliationRecordDetails } from "@/components/bill-reconciliation-record";
 import { getMessages, type Locale } from "@/lib/i18n";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 import { defaultReconciliationWorkspaceDraft, toggleReconciliationSelection, type ReconciliationWorkspaceDraft } from "@/lib/reports/bill-reconciliation-controller";
 import { activeReconciliationRetentionGroups, buildReconciliationRetentionCandidates, reconciliationRetentionDecisionKey, reconciliationRetentionGroupKey } from "@/lib/reports/bill-reconciliation-grouping";
 import { previewReconciliationSelection } from "@/lib/reports/bill-reconciliation-selection";
 import type { BillReconciliationReportDto, ReconciliationManualSelectionGroup, ReconciliationPreview, ReconciliationRecord, ReconciliationRetentionGroup, ReconciliationSuggestion, ReconciliationTotals } from "@/lib/reports/bill-reconciliation-types";
 import styles from "./bill-reconciliation-retention.module.css";
 
-function money(value: number, locale: Locale, signed = false) {
+function money(value: number, locale: Locale, signed = false, hidden = false) {
+  if (hidden) return MASKED_AMOUNT_TEXT;
   return new Intl.NumberFormat(locale, { style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2,
     ...(signed ? { signDisplay: "exceptZero" as const } : {}) }).format(value / 100);
 }
@@ -25,6 +28,7 @@ function date(value: string, locale: Locale, time = false) {
 }
 
 function TotalsPreview({ preview, locale }: { preview: ReconciliationPreview; locale: Locale }) {
+  const { hidden } = useAmountVisibility();
   const labels = getMessages(locale).billReconciliation;
   const shared = getMessages(locale).billAnalysis;
   const fields = [["incomeFen", shared.income], ["expenseFen", shared.expense], ["netFen", labels.net], ["transactionCount", labels.count]] as const;
@@ -34,7 +38,7 @@ function TotalsPreview({ preview, locale }: { preview: ReconciliationPreview; lo
       <dd className={`${styles.previewGrid} mt-2`}>
         {(["before", "after", "delta"] as const).map((period) => <div className={styles.previewMetric} key={period}>
           <p className="text-xs text-[var(--bb-muted)]">{labels[period]}</p>
-          <p className="whitespace-nowrap text-sm font-medium tabular-nums">{key === "transactionCount" ? count(preview[period][key], locale, period === "delta") : money(preview[period][key], locale, period === "delta")}</p>
+          <p className="whitespace-nowrap text-sm font-medium tabular-nums">{key === "transactionCount" ? count(preview[period][key], locale, period === "delta") : money(preview[period][key], locale, period === "delta", hidden)}</p>
         </div>)}
       </dd>
     </div>)}
@@ -42,6 +46,7 @@ function TotalsPreview({ preview, locale }: { preview: ReconciliationPreview; lo
 }
 
 function PeriodChanges({ points, locale, title, open = false }: { points: Array<{ key: string; delta: ReconciliationTotals }>; locale: Locale; title: string; open?: boolean }) {
+  const { hidden } = useAmountVisibility();
   const labels = getMessages(locale).billReconciliation;
   const shared = getMessages(locale).billAnalysis;
   if (!points.length) return null;
@@ -52,7 +57,7 @@ function PeriodChanges({ points, locale, title, open = false }: { points: Array<
         <p className="text-xs font-semibold tabular-nums">{point.key}</p>
         <dl className={styles.previewGrid}>
           {([["incomeFen", shared.income], ["expenseFen", shared.expense], ["netFen", labels.net], ["transactionCount", labels.count]] as const).map(([field, label]) => <div className={styles.previewMetric} key={field}>
-            <dt className="text-xs text-[var(--bb-muted)]">{label}</dt><dd className="whitespace-nowrap text-xs tabular-nums">{field === "transactionCount" ? count(point.delta[field], locale, true) : money(point.delta[field], locale, true)}</dd>
+            <dt className="text-xs text-[var(--bb-muted)]">{label}</dt><dd className="whitespace-nowrap text-xs tabular-nums">{field === "transactionCount" ? count(point.delta[field], locale, true) : money(point.delta[field], locale, true, hidden)}</dd>
           </div>)}
         </dl>
       </li>)}
@@ -61,6 +66,7 @@ function PeriodChanges({ points, locale, title, open = false }: { points: Array<
 }
 
 function SuggestionRecords({ suggestion, records, locale }: { suggestion: ReconciliationSuggestion; records: Map<string, ReconciliationRecord>; locale: Locale }) {
+  const { hidden } = useAmountVisibility();
   const labels = getMessages(locale).billReconciliation;
   return <ul className="space-y-3" aria-label={labels.original}>
     {suggestion.evidenceRefs.map((ref) => {
@@ -69,7 +75,7 @@ function SuggestionRecords({ suggestion, records, locale }: { suggestion: Reconc
       const action = suggestion.actions.find((item) => item.ref === ref);
       return <li className="min-w-0 rounded-lg border border-[var(--bb-warm-line)] p-3 text-xs" key={ref}>
         <ReconciliationRecordDetails row={row} locale={locale} />
-        {action ? <p className="mt-2 break-words font-medium leading-5">{action.action === "delete" ? labels.remove : action.action === "update" ? `${labels.update} → ${money(action.amountFen, locale)}` : labels.keep}</p> : null}
+        {action ? <p className="mt-2 break-words font-medium leading-5">{action.action === "delete" ? labels.remove : action.action === "update" ? `${labels.update} → ${money(action.amountFen, locale, false, hidden)}` : labels.keep}</p> : null}
       </li>;
     })}
   </ul>;

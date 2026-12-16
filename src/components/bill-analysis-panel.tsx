@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { useBillAnalysis } from "@/components/bill-analysis-provider";
 import styles from "./finance-b2.module.css";
 import { BillReconciliationReportView } from "@/components/bill-reconciliation-panel";
 import { useOptionalLedgerSelection } from "@/components/ledger-provider";
 import { useProcessingChoice } from "@/components/processing-provider";
 import { getCategoryDisplayName, getLedgerDisplayName, getMessages, type Locale } from "@/lib/i18n";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 import { BillAnalysisClientError, billAnalysisScopeKey, type BillAnalysisController } from "@/lib/reports/bill-analysis-controller";
 import type { AnyBillReportDto, BillAnalysisEntryDto, BillAnalysisErrorCode, BillAnalysisFinding, BillAnalysisMetric, BillAnalysisReportDto, BillAnalysisScope } from "@/lib/reports/bill-analysis-types";
 
@@ -17,14 +19,15 @@ function displayDate(value: string, locale: Locale, time = false) {
     ...(time ? { hour: "2-digit", minute: "2-digit" } as const : {}) }).format(date);
 }
 
-function metricValue(metric: BillAnalysisMetric, locale: Locale) {
+function metricValue(metric: BillAnalysisMetric, locale: Locale, hidden = false) {
+  if (hidden && metric.unit === "fen") return MASKED_AMOUNT_TEXT;
   return new Intl.NumberFormat(locale, metric.unit === "fen" ? { style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2 }
     : metric.unit === "ratio" ? { style: "percent", maximumFractionDigits: 1 } : { maximumFractionDigits: 0 }).format(metric.unit === "fen" ? metric.value / 100 : metric.value);
 }
 
 function errorCode(error: unknown): BillAnalysisErrorCode { return error instanceof BillAnalysisClientError ? error.code : "UNAVAILABLE"; }
 
-function FindingList({ findings, report, locale, empty }: { findings: BillAnalysisFinding[]; report: BillAnalysisReportDto; locale: Locale; empty: string }) {
+function FindingList({ findings, report, locale, empty, hidden }: { findings: BillAnalysisFinding[]; report: BillAnalysisReportDto; locale: Locale; empty: string; hidden: boolean }) {
   const labels = getMessages(locale).billAnalysis;
   const metrics = new Map(report.metrics.map((metric) => [metric.ref, metric]));
   const evidence = new Map(report.evidence.map((row) => [row.ref, row]));
@@ -36,9 +39,9 @@ function FindingList({ findings, report, locale, empty }: { findings: BillAnalys
       {finding.evidenceRefs.length ? <ul className="space-y-1 text-xs leading-5 text-[var(--bb-muted)]" aria-label={labels.evidence}>
         {finding.evidenceRefs.map((ref) => {
           const metric = metrics.get(ref);
-          if (metric) return <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3" key={ref}><span className="break-words">{metric.label}</span><span className="tabular-nums">{metricValue(metric, locale)}</span></li>;
+          if (metric) return <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3" key={ref}><span className="break-words">{metric.label}</span><span className="tabular-nums">{metricValue(metric, locale, hidden)}</span></li>;
           const row = evidence.get(ref);
-          return row ? <li className="break-words tabular-nums" key={ref}>{displayDate(row.date, locale)} · {getCategoryDisplayName(row.categoryName, locale)} · {labels[row.type]} {new Intl.NumberFormat(locale, { style: "currency", currency: "CNY" }).format(row.amountFen / 100)} · {row.memberAlias} / {row.ledgerAlias}</li> : null;
+          return row ? <li className="break-words tabular-nums" key={ref}>{displayDate(row.date, locale)} · {getCategoryDisplayName(row.categoryName, locale)} · {labels[row.type]} {hidden ? MASKED_AMOUNT_TEXT : new Intl.NumberFormat(locale, { style: "currency", currency: "CNY" }).format(row.amountFen / 100)} · {row.memberAlias} / {row.ledgerAlias}</li> : null;
         })}
       </ul> : null}
     </li>)}
@@ -46,6 +49,7 @@ function FindingList({ findings, report, locale, empty }: { findings: BillAnalys
 }
 
 export function BillAnalysisReportView({ report, locale }: { report: BillAnalysisReportDto; locale: Locale }) {
+  const { hidden } = useAmountVisibility();
   const labels = getMessages(locale).billAnalysis;
   const headlineMetrics = report.metrics.filter((metric) => ["current.incomeFen", "current.expenseFen", "current.netFen"].includes(metric.ref));
   return <article className="min-w-0 space-y-5" data-testid="bill-analysis-report">
@@ -62,17 +66,17 @@ export function BillAnalysisReportView({ report, locale }: { report: BillAnalysi
     </header>
     {headlineMetrics.length ? <dl className="divide-y divide-[var(--bb-warm-line)] rounded-xl bg-[var(--bb-warm-surface)] px-3 sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:px-0">
       {headlineMetrics.map((metric) => <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 py-3 sm:block sm:px-3" key={metric.ref}>
-        <dt className="text-xs text-[var(--bb-muted)]">{metric.label}</dt><dd className="break-words text-base font-semibold tabular-nums sm:mt-1">{metricValue(metric, locale)}</dd>
+        <dt className="text-xs text-[var(--bb-muted)]">{metric.label}</dt><dd className="break-words text-base font-semibold tabular-nums sm:mt-1">{metricValue(metric, locale, hidden)}</dd>
       </div>)}
     </dl> : null}
     <section className="space-y-2"><h4 className="text-sm font-semibold">{labels.overview}</h4><p className="whitespace-pre-wrap break-words text-sm leading-6">{report.body.overview}</p></section>
-    <section className="space-y-3"><h4 className="text-sm font-semibold">{labels.observations}</h4><FindingList findings={report.body.observations} report={report} locale={locale} empty={labels.noObservations} /></section>
-    <section className="space-y-3"><h4 className="text-sm font-semibold">{labels.recommendations}</h4><FindingList findings={report.body.recommendations} report={report} locale={locale} empty={labels.noRecommendations} /></section>
+    <section className="space-y-3"><h4 className="text-sm font-semibold">{labels.observations}</h4><FindingList findings={report.body.observations} hidden={hidden} report={report} locale={locale} empty={labels.noObservations} /></section>
+    <section className="space-y-3"><h4 className="text-sm font-semibold">{labels.recommendations}</h4><FindingList findings={report.body.recommendations} hidden={hidden} report={report} locale={locale} empty={labels.noRecommendations} /></section>
     {report.body.limitations.length ? <section className="space-y-2"><h4 className="text-sm font-semibold">{labels.limitations}</h4><ul className="list-disc space-y-1 pl-4 text-xs leading-5 text-[var(--bb-muted)]">{report.body.limitations.map((limitation, index) => <li className="break-words" key={index}>{limitation}</li>)}</ul></section> : null}
     {report.metrics.length ? <details className="border-t border-[var(--bb-warm-line)] pt-3">
       <summary className="min-h-11 cursor-pointer text-xs font-medium">{labels.facts}</summary>
       <dl className="divide-y divide-[var(--bb-warm-line)] text-xs">
-        {report.metrics.map((metric) => <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2" key={metric.ref}><dt className="break-words text-[var(--bb-muted)]">{metric.label}</dt><dd className="tabular-nums">{metricValue(metric, locale)}</dd></div>)}
+        {report.metrics.map((metric) => <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2" key={metric.ref}><dt className="break-words text-[var(--bb-muted)]">{metric.label}</dt><dd className="tabular-nums">{metricValue(metric, locale, hidden)}</dd></div>)}
       </dl>
     </details> : null}
     <p className="border-t border-[var(--bb-warm-line)] pt-3 text-xs leading-5 text-[var(--bb-muted)]">{labels.snapshotNote}</p>

@@ -49,6 +49,7 @@ function singleParameter(value: string | string[] | undefined) {
 export async function resolveLedgerPageContext(
   session: HouseholdSession,
   params: Record<string, string | string[] | undefined> = {},
+  options: { allowArchivedEntryFallback?: boolean } = {},
 ) {
   const catalog = await loadLedgerCatalog(session);
   const cookieStore = await cookies();
@@ -58,6 +59,7 @@ export async function resolveLedgerPageContext(
     preference,
     ledger: singleParameter(params.ledger),
     entryLedgerId: singleParameter(params.entryLedger),
+    allowArchivedEntryFallback: options.allowArchivedEntryFallback,
   });
   const ledger = catalog.ledgers.find((item) => item.id === selected.entryLedgerId);
   if (!ledger) throw new Error("Ledger is unavailable");

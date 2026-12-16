@@ -6,15 +6,18 @@ import { House, ListFilter, LoaderCircle, Search, Tags, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { IosSelect } from "@/components/ios-select";
 import styles from "./finance-b2.module.css";
 import { getCategoryDisplayName, getMessages, type Locale, type Messages } from "@/lib/i18n";
 import { formatFen } from "@/lib/money";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 import {
   parseRecordAmountFilter,
   type RecordAmountFilter,
   type RecordAmountFilterError,
 } from "@/lib/records/amount-filter";
+import { MAX_RECORD_SEARCH_LENGTH } from "@/lib/records/filter";
 import { parseRecordSort, type RecordSort } from "@/lib/records/sort";
 
 type CategoryOption = {
@@ -209,19 +212,22 @@ export function RecordsFilterBar({
         label: getCategoryDisplayName(category.name, locale),
       })),
   ];
+  const { hidden: amountsHidden } = useAmountVisibility();
   const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
   const selectedSortLabel = selectedSort === "amount-asc"
     ? labels.common.amountLowToHigh
     : labels.common.amountHighToLow;
-  const selectedAmountLabel = amountFilter?.mode === "exact"
-    ? `¥${formatFen(amountFilter.valueFen)}`
-    : amountFilter?.mode === "range"
-      ? amountFilter.minFen === undefined
-        ? `≤ ¥${formatFen(amountFilter.maxFen!)}`
-        : amountFilter.maxFen === undefined
-          ? `≥ ¥${formatFen(amountFilter.minFen)}`
-          : `¥${formatFen(amountFilter.minFen)} – ${formatFen(amountFilter.maxFen)}`
-      : "";
+  const selectedAmountLabel = !amountFilter
+    ? ""
+    : amountsHidden
+      ? `${labels.common.amount}: ${MASKED_AMOUNT_TEXT}`
+      : amountFilter.mode === "exact"
+        ? `¥${formatFen(amountFilter.valueFen)}`
+        : amountFilter.minFen === undefined
+          ? `≤ ¥${formatFen(amountFilter.maxFen!)}`
+          : amountFilter.maxFen === undefined
+            ? `≥ ¥${formatFen(amountFilter.minFen)}`
+            : `¥${formatFen(amountFilter.minFen)} – ${formatFen(amountFilter.maxFen)}`;
   const appliedFilters = [
     ...(submittedSearch ? [{
       key: "search",
@@ -373,6 +379,7 @@ export function RecordsFilterBar({
               className="min-h-11 w-full min-w-0 rounded-2xl border border-[var(--bb-warm-line)] bg-white/90 py-2.5 pl-3 pr-11 text-base text-[var(--bb-ink)] outline-none transition placeholder:text-[var(--bb-faint)] focus:border-[var(--ios-blue)] focus:ring-2 focus:ring-[var(--ios-blue)]/15"
               id={`${filterId}-search`}
               disabled={!isHydrated || submissionPending}
+              maxLength={MAX_RECORD_SEARCH_LENGTH}
               name="search"
               onChange={(event) => updateDraft({ search: event.target.value })}
               placeholder={labels.common.searchPlaceholder}

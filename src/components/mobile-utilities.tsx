@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { AndroidUpdateButton, useAndroidUpdate } from "@/components/android-update-controls";
+import { AmountVisibilityToggle } from "@/components/amount-visibility-provider";
 import { DesktopUpdateButton, useDesktopUpdate } from "@/components/desktop-update-controls";
 import { IosUpdateButton } from "@/components/ios-update-controls";
 import { LanguageToggle } from "@/components/language-toggle";
@@ -52,7 +53,8 @@ export function MobileUtilities({ locale, versionLabel }: { locale: Locale; vers
   }, [isOpen, pathname]);
 
   return (
-    <div className="flex shrink-0 items-center md:hidden">
+    <div className="flex shrink-0 items-center gap-0.5 md:hidden">
+      <AmountVisibilityToggle locale={locale} testId="mobile-amount-visibility-toggle" />
       <div className="relative z-40" onBlur={(event) => {
         // WebKit may blur to the document while pressing a button inside the panel.
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {

@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import packageJson from "../../package.json";
 import { AppFiltersProvider } from "@/components/app-filters-provider";
+import { AmountVisibilityProvider } from "@/components/amount-visibility-provider";
 import { AndroidUpdateProvider } from "@/components/android-update-provider";
 import { DesktopUpdateProvider } from "@/components/desktop-update-provider";
 import { IosUpdateProvider } from "@/components/ios-update-provider";
@@ -25,14 +26,17 @@ export type AppShellViewProps = {
   catalog: LedgerCatalog;
   initialPreference?: string;
   initialProcessing?: ProcessingChoices;
+  amountVisibilityScope?: string;
+  initialAmountHidden?: boolean;
 };
 
-export function AppShellView({ children, currentMemberId, catalog, initialPreference, initialProcessing, locale }: AppShellViewProps) {
+export function AppShellView({ children, currentMemberId, catalog, initialPreference, initialProcessing, amountVisibilityScope, initialAmountHidden = false, locale }: AppShellViewProps) {
   const messages = getMessages(locale);
   const versionLabel = formatAppVersion(packageJson.version);
 
   return (
     <AppFiltersProvider locale={locale}>
+      <AmountVisibilityProvider initialHidden={initialAmountHidden} key={`visibility:${amountVisibilityScope ?? `${catalog.identity.householdId}:${currentMemberId}`}`} scope={amountVisibilityScope}>
       <LedgerProvider catalog={catalog} initialPreference={initialPreference}>
       <ProcessingProvider initialChoices={initialProcessing} locale={locale} key={`processing:${catalog.identity.householdId}:${currentMemberId}`}>
       <BillAnalysisProvider identity={catalog.identity} locale={locale} key={`analysis:${catalog.identity.householdId}:${currentMemberId}`}>
@@ -72,6 +76,7 @@ export function AppShellView({ children, currentMemberId, catalog, initialPrefer
       </BillAnalysisProvider>
       </ProcessingProvider>
       </LedgerProvider>
+      </AmountVisibilityProvider>
     </AppFiltersProvider>
   );
 }

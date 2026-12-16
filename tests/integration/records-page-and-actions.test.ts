@@ -106,6 +106,46 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/records/list-records", () => ({
   listRecords: listRecordsMock,
+  queryRecordsPageWithSummary: async (input: {
+    pageSize: number;
+    pageNumber: number;
+    selectedRecordId?: string;
+    [key: string]: unknown;
+  }) => {
+    const rows = (await listRecordsMock(input)) ?? [];
+    const hasNextPage = rows.length > input.pageSize;
+    const records = rows.slice(0, input.pageSize);
+    const selectedRecord = input.selectedRecordId
+      ? records.find((row: { id: string }) => row.id === input.selectedRecordId) ??
+        ((await listRecordsMock({ ...input, recordId: input.selectedRecordId }))?.[0] ?? null)
+      : null;
+    let expenseCount = 0;
+    let incomeCount = 0;
+    let expenseFen = 0;
+    let incomeFen = 0;
+    for (const row of rows as Array<{ type: string; amountFen: number }>) {
+      if (row.type === "income") {
+        incomeCount += 1;
+        incomeFen += row.amountFen;
+      } else {
+        expenseCount += 1;
+        expenseFen += row.amountFen;
+      }
+    }
+    return {
+      records,
+      hasNextPage,
+      summary: {
+        totalCount: expenseCount + incomeCount,
+        expenseCount,
+        incomeCount,
+        expenseFen,
+        incomeFen,
+        netFen: incomeFen - expenseFen,
+      },
+      selectedRecord,
+    };
+  },
   RECORDS_PAGE_SIZE: 100,
 }));
 
@@ -553,9 +593,9 @@ describe("Records page", () => {
     );
 
     expect(markup).toContain('data-testid="record-drawer"');
-    expect(listRecordsMock).toHaveBeenLastCalledWith(
+    expect(listRecordsMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        recordId: "record-1",
+        selectedRecordId: "record-1",
         search: "Lunch",
       }),
     );
@@ -610,6 +650,7 @@ describe("Records page", () => {
     expect(drawerProps.record.createdByLabel).toEqual(expect.any(String));
     expect(drawerProps.record.createdByLabel).toContain("Me");
     expect(drawerProps.labels.editor).toEqual({
+      copyRecord: expect.any(String),
       deleteConfirm: expect.any(String),
       deleteRecord: expect.any(String),
       deleting: expect.any(String),
@@ -649,9 +690,14 @@ describe("Records page", () => {
     expect(markup).toContain("老公");
     expect(markup).toContain("4月26日");
     expect(markup).toContain("Lunch with family");
-    expect(markup).not.toContain("支出");
-    expect(markup).not.toContain("创建人");
-    expect(markup).not.toContain("老婆");
+    const listMarkup = markup.slice(markup.indexOf("<ul"));
+    expect(listMarkup).toContain("-18.60");
+    expect(listMarkup).toContain("餐饮");
+    expect(listMarkup).toContain("老公");
+    expect(listMarkup).toContain("Lunch with family");
+    expect(listMarkup).not.toContain("支出");
+    expect(listMarkup).not.toContain("创建人");
+    expect(listMarkup).not.toContain("老婆");
   });
 
   it("passes a drill-down bucket window through to the records query", async () => {
@@ -699,8 +745,8 @@ describe("Records page", () => {
 
     expect(listRecordsMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        limit: 101,
-        offset: 0,
+        pageSize: 100,
+        pageNumber: 1,
       }),
     );
     expect(markup).toContain("record-100");

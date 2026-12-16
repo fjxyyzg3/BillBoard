@@ -1,7 +1,9 @@
 "use client";
 
 import { useId } from "react";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { getCategoryDisplayName, getMessages, type Locale } from "@/lib/i18n";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 import type { ReconciliationRetentionCandidate } from "@/lib/reports/bill-reconciliation-grouping";
 import type { ReconciliationRetentionGroup } from "@/lib/reports/bill-reconciliation-types";
 import styles from "./bill-reconciliation-retention.module.css";
@@ -19,6 +21,7 @@ type Props = {
 };
 
 export function ReconciliationManualReview({ candidate, group, index, locale, locked, conflict, complete = false, unavailable, onChange }: Props) {
+  const { hidden } = useAmountVisibility();
   const messages = getMessages(locale);
   const labels = messages.billReconciliation;
   const id = useId();
@@ -29,7 +32,10 @@ export function ReconciliationManualReview({ candidate, group, index, locale, lo
   const zeroKept = group && !group.keepRefs.length;
   const tooLarge = !skipped && group && group.refs.length > 500;
   const error = zeroKept ? labels.retentionMinimum : blocked ? labels.manualGroupUnavailable : conflict && !skipped ? labels.selectionConflict : tooLarge ? labels.errors.TOO_LARGE : null;
-  const money = (fen: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(fen / 100);
+  const money = (fen: number) =>
+    hidden
+      ? MASKED_AMOUNT_TEXT
+      : new Intl.NumberFormat(locale, { style: "currency", currency: "CNY", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(fen / 100);
   const sourceKeys = { sui_shou_ji: "suiShouJi", wechat_pay: "wechatPay", alipay: "alipay", cmb: "cmb" } as const;
   return <article className={`${styles.group} ${error ? styles.groupInvalid : ""}`} data-testid="reconciliation-retention-group" data-group-key={candidate.key} aria-labelledby={`${id}-title`}>
     <header className={styles.groupHeader}>
@@ -64,7 +70,7 @@ export function ReconciliationManualReview({ candidate, group, index, locale, lo
             {row.timeSupplemented || row.timePrecision === "day" ? <span className={styles.precision}>{labels.dateOnly}</span> : row.timePrecision === "unknown" ? <span className={styles.precision}>{labels.unknownPrecision}</span> : null}
             {row.aggregated ? <span className={styles.precision}>{labels.aggregated}</span> : null}
           </span>
-          <span className={styles.amount}>{row.type === "income" ? "+" : "−"}{money(row.amountFen)}<span className={styles.category}>{getCategoryDisplayName(row.categoryName, locale)}</span></span>
+          <span className={styles.amount}>{hidden ? MASKED_AMOUNT_TEXT : `${row.type === "income" ? "+" : "−"}${money(row.amountFen)}`}<span className={styles.category}>{getCategoryDisplayName(row.categoryName, locale)}</span></span>
         </label>;
       })}
     </fieldset>

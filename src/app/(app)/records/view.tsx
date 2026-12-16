@@ -1,8 +1,10 @@
 import { CategoryIconBadge } from "@/components/category-icon-badge";
+import { MaskedAmount } from "@/components/masked-amount";
 import { MemberFilter } from "@/components/member-filter";
 import { Reveal } from "@/components/motion-primitives";
 import { RecordExport } from "@/components/record-export";
 import { RecordsFilterBar } from "@/components/records-filter-bar";
+import { RecordsSummaryBar } from "@/components/records-summary-bar";
 import { ReportRangeControls } from "@/components/report-range-controls";
 import { TransactionEditorDrawer } from "@/components/transaction-editor-drawer";
 import styles from "@/components/finance-b2.module.css";
@@ -15,6 +17,7 @@ import {
 import { formatFen } from "@/lib/money";
 import { buildMemberFilterOptions } from "@/lib/records/member-filter";
 import { buildReconciliationWorkspaceHref } from "@/lib/reports/bill-reconciliation-workspace";
+import { buildCopyRecordHref } from "@/lib/transactions/copy-seed";
 import { getCurrentShanghaiDateTimeLocal } from "@/lib/transactions/datetime";
 import { ArrowLeft, ReceiptText, Sparkles, Upload } from "lucide-react";
 import Link from "next/link";
@@ -37,8 +40,23 @@ function formatRecordDate(date: Date, locale: Locale) {
 
 
 export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadRecordsPage>> }) {
-  const { rangeOptions, selectedRange, locale, user, view, ledgerId, actorMemberId, queryRangeBounds, categoryOptions, householdMembers, drillDownFrom, drillDownTo, originalRangeHref, searchTerm, amountFilter, amountError, records, recordGroups, selectedRecordParams, hasPreviousPage, hasNextPage, pageNumber, previousPageHref, nextPageHref, selectedRecord, context, closeHref, returnTo, pageSize } = data;
+  const { rangeOptions, selectedRange, locale, user, view, ledgerId, actorMemberId, queryRangeBounds, categoryOptions, householdMembers, drillDownFrom, drillDownTo, originalRangeHref, typeFilter, categoryIdFilter, searchTerm, amountFilter, amountError, summary, records, recordGroups, selectedRecordParams, hasPreviousPage, hasNextPage, pageNumber, previousPageHref, nextPageHref, selectedRecord, context, closeHref, returnTo, pageSize } = data;
   const messages = getMessages(locale);
+  const selectedExportCategory = categoryIdFilter
+    ? categoryOptions.find((category) => category.id === categoryIdFilter)
+    : undefined;
+  const activeExportFilters =
+    typeFilter || categoryIdFilter || searchTerm || amountFilter
+      ? {
+          type: typeFilter,
+          categoryId: categoryIdFilter,
+          categoryLabel: selectedExportCategory
+            ? getCategoryDisplayName(selectedExportCategory.name, locale)
+            : undefined,
+          search: searchTerm,
+          amountFilter,
+        }
+      : undefined;
 
   return (
     <section className="space-y-4">
@@ -62,6 +80,7 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
                 from={getCurrentShanghaiDateTimeLocal(queryRangeBounds.from).slice(0, 10)}
                 to={getCurrentShanghaiDateTimeLocal(queryRangeBounds.to).slice(0, 10)}
                 locale={locale}
+                activeFilters={activeExportFilters}
               />
               <Link
                 className={`${styles.toolbarAction} inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border transition hover:bg-[var(--bb-accent-soft)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ios-blue)]`}
@@ -120,6 +139,10 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
         </div>
       </Reveal>
 
+      <Reveal delay={0.08}>
+        <RecordsSummaryBar locale={locale} summary={summary} typeFilter={typeFilter} />
+      </Reveal>
+
       <Reveal delay={0.1}>
         <div className={styles.recordsList}>
           {records.length === 0 ? (
@@ -169,13 +192,14 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
                               </span>
                             </span>
                             <span className="min-w-0 text-right">
-                              <span
+                              <MaskedAmount
                                 className={`ios-amount ${styles.recordAmount} ${record.type === "income" ? "text-[var(--bb-income)]" : "text-[var(--bb-ink)]"
                                   }`}
+                                hiddenClassName={`ios-amount ${styles.recordAmount} text-[var(--bb-ink)]`}
                               >
                                 {record.type === "income" ? "+" : "-"}
                                 {formatFen(record.amountFen)}
-                              </span>
+                              </MaskedAmount>
                               <time
                                 className="mt-1 block whitespace-nowrap text-[11px] text-[var(--bb-muted)] sm:text-xs"
                                 dateTime={record.occurredAt.toISOString()}
@@ -246,6 +270,13 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
           key={selectedRecord.id}
           categories={categoryOptions}
           closeHref={closeHref}
+          copyHref={buildCopyRecordHref({
+            recordId: selectedRecord.id,
+            sourceLedgerId: selectedRecord.ledgerId,
+            sourceLedgerArchived: selectedRecord.ledgerArchivedAt !== null,
+            fallbackEntryLedgerId: view.entryLedgerId,
+            viewLedgerId: ledgerId,
+          })}
           context={{ householdId: context.householdId, memberId: context.memberId, ledgerId: selectedRecord.ledgerId }}
           ledgers={view.ledgers}
           readOnly={selectedRecord.ledgerArchivedAt !== null}
@@ -256,6 +287,7 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
           labels={{
             common: messages.common,
             editor: {
+              copyRecord: messages.editor.copyRecord,
               deleteConfirm: messages.editor.deleteConfirm,
               deleteRecord: messages.editor.deleteRecord,
               deleting: messages.editor.deleting,

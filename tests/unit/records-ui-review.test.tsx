@@ -20,6 +20,7 @@ vi.mock("react", async (original) => ({
     return harness.values[index];
   },
   useEffect: () => {},
+  useContext: (context: { _currentValue?: unknown }) => context._currentValue,
   useSyncExternalStore: () => true,
   useTransition: () => [false, (work: () => void) => work()],
 }));

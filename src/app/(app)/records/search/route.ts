@@ -3,6 +3,7 @@ import { requireAppSession } from "@/lib/auth/session";
 import { resolveLedgerPageContext } from "@/lib/ledgers/server";
 import { createRecordAmountToken, createRecordSearchToken } from "@/lib/records/search-token";
 import { parseRecordAmountFilter } from "@/lib/records/amount-filter";
+import { normalizeRecordSearch } from "@/lib/records/filter";
 import { db } from "@/lib/db";
 import { authorizeMemberReadScope, parseMemberFilter } from "@/lib/records/member-filter";
 import { extractEncryption, withHouseholdEncryption } from "@/lib/encryption/request";
@@ -84,7 +85,12 @@ async function searchRecords(request: Request, formData: FormData) {
     throw error;
   }
   const rawSearch = formData.get("search");
-  const normalizedSearch = typeof rawSearch === "string" ? rawSearch.trim() : "";
+  let normalizedSearch: string | undefined;
+  try {
+    normalizedSearch = typeof rawSearch === "string" ? normalizeRecordSearch(rawSearch) : undefined;
+  } catch {
+    return new NextResponse(null, { status: 400 });
+  }
 
   if (formData.has("amountMode")) {
     let amountFilter;

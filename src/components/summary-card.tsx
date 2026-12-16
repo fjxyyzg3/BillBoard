@@ -1,4 +1,8 @@
+"use client";
+
 import Link from "next/link";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 
 type SummaryCardProps = {
   featured?: boolean;
@@ -26,14 +30,17 @@ export function SummaryCard({
   value,
   viewLabel,
 }: SummaryCardProps) {
+  const { hidden } = useAmountVisibility();
+  const displayValue = hidden ? MASKED_AMOUNT_TEXT : value;
+  const effectiveTone = hidden ? "neutral" : tone;
   const border = featured
     ? "border-b border-[var(--bb-warm-line)]"
     : tone === "income"
       ? fullWidth ? "border-b border-[var(--bb-warm-line)] sm:border-b-0 sm:border-r" : "border-r border-[var(--bb-warm-line)]"
       : "";
   const fontSize = featured
-    ? `clamp(1.375rem, calc((100vw - 3rem) / ${Math.max(9, value.length * 0.65 + 2)}), 2.125rem)`
-    : fullWidth ? undefined : `clamp(0.875rem, calc((100vw - 6rem) / ${Math.max(14, value.length + 4)}), 1.125rem)`;
+    ? `clamp(1.375rem, calc((100vw - 3rem) / ${Math.max(9, displayValue.length * 0.65 + 2)}), 2.125rem)`
+    : fullWidth ? undefined : `clamp(0.875rem, calc((100vw - 6rem) / ${Math.max(14, displayValue.length + 4)}), 1.125rem)`;
 
   return (
     <Link
@@ -45,11 +52,11 @@ export function SummaryCard({
         <div className="min-w-0 space-y-2">
           <p className={`${featured ? "pr-24 " : ""}text-xs text-[var(--bb-muted)]`}>{title}</p>
           <p
-            className={`ios-amount bb-summary-value ${featured ? "bb-summary-value--featured" : ""} ${toneClasses[tone]}`}
+            className={`ios-amount bb-summary-value ${featured ? "bb-summary-value--featured" : ""} ${toneClasses[effectiveTone]}`}
             style={{ fontSize }}
           >
-            <span className="mr-1 text-[0.7em]">¥</span>
-            {value}
+            {hidden ? null : <span className="mr-1 text-[0.7em]">¥</span>}
+            {displayValue}
           </p>
         </div>
         <span className="sr-only">{viewLabel}</span>

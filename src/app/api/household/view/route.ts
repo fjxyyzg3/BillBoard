@@ -14,6 +14,8 @@ import { readEncryptionBody } from "@/lib/encryption/body";
 import { encodeViewData } from "@/lib/encryption/view-data";
 import { loadLedgerCatalog } from "@/lib/ledgers/server";
 import { LEDGER_PREFERENCE_COOKIE } from "@/lib/ledgers/selection";
+import { AMOUNT_VISIBILITY_COOKIE } from "@/lib/privacy/amount-visibility";
+import { readInitialAmountHidden } from "@/lib/privacy/amount-visibility-server";
 import { getServerLocale } from "@/lib/i18n-server";
 import { processingServices } from "@/lib/processing/preferences";
 
@@ -65,10 +67,17 @@ export async function POST(request: Request) {
         loadLedgerCatalog(session), getServerLocale(), cookies(),
         db.user.findUnique({ where: { id: session.id }, select: { aiProcessingEnabled: true, voiceProcessingEnabled: true } }),
       ]);
+      const amountVisibility = readInitialAmountHidden(cookieStore.get(AMOUNT_VISIBILITY_COOKIE)?.value, {
+        householdId: session.householdId,
+        memberId: session.memberId,
+        appSessionId: session.appSessionId,
+      });
       const result = encodeViewData({ page: body.page, data, shell: {
         locale, catalog, currentMemberId: session.memberId,
         initialPreference: cookieStore.get(LEDGER_PREFERENCE_COOKIE)?.value,
         initialProcessing: { ai: choices?.aiProcessingEnabled ?? false, voice: choices?.voiceProcessingEnabled ?? false, services: processingServices() },
+        amountVisibilityScope: amountVisibility.scope,
+        initialAmountHidden: amountVisibility.hidden,
       } });
       return Response.json(result, { headers });
     }, { readOnly: true });

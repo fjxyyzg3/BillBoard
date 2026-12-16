@@ -22,9 +22,12 @@ import {
 } from "@/components/category-picker";
 import { IosDateTimeInput } from "@/components/ios-datetime-input";
 import styles from "./finance-b2.module.css";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { getEncryptionMessages, getMessages, getValidationMessage, type Locale, type Messages } from "@/lib/i18n";
 import { formatFen, getAmountExpressionPreviewFen, parseAmountInput } from "@/lib/money";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 import type { DefaultCategoryIds } from "@/lib/transactions/category-preferences";
+import type { TransactionCopySeed } from "@/lib/transactions/copy-seed";
 import { getCurrentShanghaiDateTimeLocal } from "@/lib/transactions/datetime";
 import {
   getTransactionDraftStorageKey,
@@ -47,6 +50,7 @@ type TransactionFormProps = {
   currentMemberId: string;
   context?: EntryContext;
   legacyDefaultLedgerId?: string;
+  initialCopy?: TransactionCopySeed | null;
   labels: {
     add: Pick<
       Messages["add"],
@@ -202,13 +206,16 @@ function formatSuccessDetail(
   result: SuccessState,
   locale: Locale,
   labels: TransactionFormProps["labels"],
+  hidden: boolean,
 ) {
   const typeLabel =
     result.type === "expense" ? labels.common.expense : labels.common.income;
-  const amount = new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-  }).format(result.amountFen / 100);
+  const amount = hidden
+    ? MASKED_AMOUNT_TEXT
+    : new Intl.NumberFormat(locale, {
+        maximumFractionDigits: 2,
+        minimumFractionDigits: 2,
+      }).format(result.amountFen / 100);
 
   return getMessages(locale).add.successDetail(typeLabel, amount);
 }
@@ -220,9 +227,11 @@ export function TransactionForm({
   currentMemberId,
   context,
   legacyDefaultLedgerId,
+  initialCopy,
   labels,
   locale,
 }: TransactionFormProps) {
+  const { hidden: amountsHidden } = useAmountVisibility();
   const [initialOccurredAt, setInitialOccurredAt] = useState(() => getCurrentShanghaiDateTimeLocal());
   const [payload, setPayload] = useState<TransactionPayload>(() => ({
     type: "expense",
@@ -303,37 +312,89 @@ export function TransactionForm({
     void (async () => {
       const generation = encryptionClientGeneration();
       let blocked = false;
+      const stripCopyQuery = () => {
+        if (typeof window === "undefined" || !window.location?.href || !window.history?.replaceState) return;
+        const currentUrl = new URL(window.location.href);
+        if (!currentUrl.searchParams.has("copyFrom")) return;
+        currentUrl.searchParams.delete("copyFrom");
+        if (context?.ledgerId) {
+          currentUrl.searchParams.set("entryLedger", context.ledgerId);
+        }
+        const nextSearch = currentUrl.searchParams.toString();
+        const nextPath = `${currentUrl.pathname}${nextSearch ? `?${nextSearch}` : ""}${currentUrl.hash}`;
+        window.history.replaceState(window.history.state, "", nextPath);
+      };
       try {
         const legacyKey = getTransactionDraftStorageKey(currentMemberId);
         const serialized = await readClientDraft(storageKey) ?? (context ? await readClientDraft(legacyKey) : null);
         if (!mountedRef.current || generation !== encryptionClientGeneration()) return;
-        if (!serialized) return;
-        const restored = parseTransactionDraft(serialized, {
-          currentMemberId, context, legacyDefaultLedgerId, categories, defaultCategoryIds,
-          fallbackOccurredAt: initialOccurredAt,
-          householdMemberIds: householdMembers.map((member) => member.id),
-        });
-        if (!restored) { clearDraft(storageKey); return; }
+        const restored = serialized
+          ? parseTransactionDraft(serialized, {
+              currentMemberId, context, legacyDefaultLedgerId, categories, defaultCategoryIds,
+              fallbackOccurredAt: initialOccurredAt,
+              householdMemberIds: householdMembers.map((member) => member.id),
+            })
+          : null;
+        if (serialized && !restored) {
+          clearDraft(storageKey);
+        }
+        if (restored?.status === "awaiting-confirmation") {
+          const persisted = await writeDraft(storageKey, restored);
+          if (persisted && context) clearClientDraft(legacyKey);
+          if (!mountedRef.current) return;
+          setPayload(restored.payload);
+          setIsNoteExpanded(restored.payload.note.length > 0);
+          setSubmissionDraft(restored);
+          setPhase("unknown");
+          stripCopyQuery();
+          return;
+        }
+        if (initialCopy) {
+          const copiedPayload: TransactionPayload = {
+            type: initialCopy.type,
+            amount: initialCopy.amount,
+            categoryId: initialCopy.categoryId,
+            actorMemberId: initialCopy.actorMemberId,
+            occurredAt: initialCopy.occurredAt,
+            note: initialCopy.note,
+          };
+          const copiedDraft: TransactionDraft = {
+            ...(context ? { version: 2 as const, context } : { version: 1 as const }),
+            memberId: currentMemberId,
+            payload: copiedPayload,
+            clientRequestId: null,
+            status: "draft",
+            savedAt: new Date().toISOString(),
+          };
+          const persisted = await writeDraft(storageKey, copiedDraft);
+          if (persisted && context) clearClientDraft(legacyKey);
+          if (!mountedRef.current) return;
+          setPayload(copiedPayload);
+          setIsNoteExpanded(copiedPayload.note.length > 0);
+          stripCopyQuery();
+          return;
+        }
+        stripCopyQuery();
+        if (!restored) return;
         const persisted = await writeDraft(storageKey, restored);
         if (persisted && context) clearClientDraft(legacyKey);
         if (!mountedRef.current) return;
         setPayload(restored.payload);
         setIsNoteExpanded(restored.payload.note.length > 0);
-        if (restored.status === "awaiting-confirmation") {
-          setSubmissionDraft(restored);
-          setPhase("unknown");
-        }
       } catch (error) {
         // Preserve an unreadable draft and its UUID until protected storage is available.
         if ((error instanceof Error && error.message === "PROTECTED_DRAFT_UNAVAILABLE") || getClientEncryption()?.status.mode !== "UNENCRYPTED") {
           blocked = true;
-          if (mountedRef.current) setActionError(getEncryptionMessages(locale).pendingStorageUnavailable);
+          if (mountedRef.current) {
+            setActionError(getEncryptionMessages(locale).pendingStorageUnavailable);
+            stripCopyQuery();
+          }
         }
       } finally {
         if (mountedRef.current) setIsReady(!blocked);
       }
     })();
-  }, [categories, currentMemberId, context, defaultCategoryIds, legacyDefaultLedgerId,
+  }, [categories, currentMemberId, context, defaultCategoryIds, initialCopy, legacyDefaultLedgerId,
     householdMembers, initialOccurredAt, locale, storageKey]);
 
   function persistEditablePayload(nextPayload: TransactionPayload) {
@@ -695,7 +756,7 @@ export function TransactionForm({
 
       {successResult ? (
         <SuccessToast
-          detail={formatSuccessDetail(successResult, locale, labels)}
+          detail={formatSuccessDetail(successResult, locale, labels, amountsHidden)}
           key={successResult.transactionId}
           message={labels.add.successMessage}
         />

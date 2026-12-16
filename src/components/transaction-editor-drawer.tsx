@@ -2,7 +2,7 @@
 
 import { appendEncryption } from "@/lib/encryption/client";
 
-import { CalendarDays, Trash2 } from "lucide-react";
+import { CalendarDays, Copy, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import {
@@ -46,6 +46,7 @@ type EditableRecord = {
 type TransactionEditorDrawerProps = {
   categories: CategoryOption[];
   closeHref: string;
+  copyHref?: string;
   householdMembers: HouseholdMemberOption[];
   context?: EntryContext;
   ledgers?: LedgerSummary[];
@@ -54,7 +55,7 @@ type TransactionEditorDrawerProps = {
     common: Messages["common"];
     editor: Pick<
       Messages["editor"],
-      "deleteConfirm" | "deleteRecord" | "deleting" | "saveChanges" | "title"
+      "copyRecord" | "deleteConfirm" | "deleteRecord" | "deleting" | "saveChanges" | "title"
     >;
   };
   locale: Locale;
@@ -79,6 +80,7 @@ const initialRecordEditorState = { status: "idle" as const };
 export function TransactionEditorDrawer({
   categories,
   closeHref,
+  copyHref,
   householdMembers,
   context,
   ledgers = [],
@@ -311,9 +313,28 @@ export function TransactionEditorDrawer({
           </label>
         </fieldset>
       </form>
+      {copyHref ? (
+        <div className="mt-6 border-t border-[var(--bb-warm-line)] pt-4">
+          <button
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--bb-warm-line)] bg-[var(--bb-warm-surface)] px-4 py-3 text-sm font-medium text-[var(--bb-ink)] transition hover:bg-[var(--bb-accent-soft)] disabled:opacity-50"
+            data-testid="copy-record-button"
+            disabled={isBusy || !open}
+            onClick={() => {
+              if (isBusy || !open) return;
+              if (isDirty && !window.confirm(discardConfirm)) return;
+              dirtyRef.current = false;
+              router.push(copyHref);
+            }}
+            type="button"
+          >
+            <Copy aria-hidden="true" size={16} />
+            {labels.editor.copyRecord}
+          </button>
+        </div>
+      ) : null}
       <form
         action={deleteAction}
-        className="mt-6 border-t border-[var(--bb-warm-line)] pt-4"
+        className={copyHref ? "mt-3" : "mt-6 border-t border-[var(--bb-warm-line)] pt-4"}
         onSubmit={(event) => {
           if (readOnly || isBusy || !window.confirm(labels.editor.deleteConfirm)) event.preventDefault();
         }}

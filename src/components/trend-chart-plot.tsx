@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { formatFen } from "@/lib/money";
 import type { Locale } from "@/lib/i18n";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 
 export type TrendView = "cashflow" | "balance" | "cumulative";
 export type TrendPoint = {
@@ -70,6 +72,7 @@ function tickStep(span: number) {
 }
 
 export function TrendChartPlot({ points, labels, locale = "zh-CN", view = "cashflow" }: TrendChartPlotProps) {
+  const { hidden } = useAmountVisibility();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const isHydrated = useSyncExternalStore(subscribeToHydration, getHydratedSnapshot, getServerHydrationSnapshot);
   const selectedIndex = points.findIndex((point) => point.key === selectedKey);
@@ -91,10 +94,12 @@ export function TrendChartPlot({ points, labels, locale = "zh-CN", view = "cashf
   const chartX = (index: number) => points.length > 1 ? index / (points.length - 1) * 1000 : 500;
   const chartY = (value: number) => CHART_PADDING + (maxFen - value) / (maxFen - minFen) * (CHART_HEIGHT - CHART_PADDING * 2);
   const linePoints = (key: SeriesKey) => points.map((point, index) => `${chartX(index)},${chartY(pointValue(point, key))}`).join(" ");
+  const displayMoney = (fen: number, fmt?: Intl.NumberFormat) =>
+    hidden ? MASKED_AMOUNT_TEXT : formatMoney(fen, fmt);
   const current = points[selectedIndex < 0 ? 0 : selectedIndex];
   const valueText = current ? view === "cashflow"
-    ? `${current.label}, ${labels.income} ${formatMoney(current.incomeFen)}, ${labels.expense} ${formatMoney(current.expenseFen)}`
-    : `${current.label}, ${view === "balance" ? labels.net : labels.cumulative} ${formatMoney(pointValue(current, view === "balance" ? "netFen" : "cumulativeNetFen"), numberFormat)}` : undefined;
+    ? `${current.label}, ${labels.income} ${displayMoney(current.incomeFen)}, ${labels.expense} ${displayMoney(current.expenseFen)}`
+    : `${current.label}, ${view === "balance" ? labels.net : labels.cumulative} ${displayMoney(pointValue(current, view === "balance" ? "netFen" : "cumulativeNetFen"), numberFormat)}` : undefined;
 
   function select(index: number) {
     const point = points[Math.max(0, Math.min(points.length - 1, index))];
@@ -110,7 +115,7 @@ export function TrendChartPlot({ points, labels, locale = "zh-CN", view = "cashf
       <div className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] gap-2">
         <div aria-hidden="true" className="relative h-44 whitespace-nowrap text-right text-[10px] tabular-nums text-[var(--bb-muted)] sm:h-48">
           {ticks.map((value) => (
-            <span className="absolute right-0 -translate-y-1/2" key={value} style={{ top: `${chartY(value) / CHART_HEIGHT * 100}%` }}>{axisFormat.format(value / 100)}</span>
+            <span className="absolute right-0 -translate-y-1/2" key={value} style={{ top: `${chartY(value) / CHART_HEIGHT * 100}%` }}>{hidden ? MASKED_AMOUNT_TEXT : axisFormat.format(value / 100)}</span>
           ))}
         </div>
         <div className="min-w-0">
@@ -180,10 +185,10 @@ export function TrendChartPlot({ points, labels, locale = "zh-CN", view = "cashf
           </div>
           {selected.rangeLabel ? <p className="mt-0.5 text-[10px] leading-5 text-[var(--bb-muted)]">{selected.rangeLabel}</p> : null}
           <div className="mt-3 grid min-w-0 grid-cols-2 gap-x-3 gap-y-3 tabular-nums sm:grid-cols-3">
-            <p className="min-w-0 text-[var(--bb-income-ink)]"><span className="block text-[10px] text-[var(--bb-muted)]">{labels.income}</span>{" "}<span className="break-all">{formatMoney(selected.incomeFen, numberFormat)}</span></p>
-            <p className="min-w-0 text-[var(--bb-ink)]"><span className="block text-[10px] text-[var(--bb-muted)]">{labels.expense}</span>{" "}<span className="break-all">{formatMoney(selected.expenseFen, numberFormat)}</span></p>
-            {view !== "cashflow" ? <p className={`min-w-0 ${pointValue(selected, "netFen") < 0 ? "text-[var(--bb-danger)]" : "text-[var(--bb-ink)]"}`}><span className="block text-[10px] text-[var(--bb-muted)]">{labels.net}</span>{" "}<span className="break-all">{formatMoney(pointValue(selected, "netFen"), numberFormat)}</span></p> : null}
-            {view === "cumulative" ? <p className={`min-w-0 ${pointValue(selected, "cumulativeNetFen") < 0 ? "text-[var(--bb-danger)]" : "text-[var(--bb-ink)]"}`}><span className="block text-[10px] text-[var(--bb-muted)]">{labels.cumulative}</span>{" "}<span className="break-all">{formatMoney(pointValue(selected, "cumulativeNetFen"), numberFormat)}</span></p> : null}
+            <p className="min-w-0 text-[var(--bb-income-ink)]"><span className="block text-[10px] text-[var(--bb-muted)]">{labels.income}</span>{" "}<span className="break-all">{displayMoney(selected.incomeFen, numberFormat)}</span></p>
+            <p className="min-w-0 text-[var(--bb-ink)]"><span className="block text-[10px] text-[var(--bb-muted)]">{labels.expense}</span>{" "}<span className="break-all">{displayMoney(selected.expenseFen, numberFormat)}</span></p>
+            {view !== "cashflow" ? <p className={`min-w-0 ${!hidden && pointValue(selected, "netFen") < 0 ? "text-[var(--bb-danger)]" : "text-[var(--bb-ink)]"}`}><span className="block text-[10px] text-[var(--bb-muted)]">{labels.net}</span>{" "}<span className="break-all">{displayMoney(pointValue(selected, "netFen"), numberFormat)}</span></p> : null}
+            {view === "cumulative" ? <p className={`min-w-0 ${!hidden && pointValue(selected, "cumulativeNetFen") < 0 ? "text-[var(--bb-danger)]" : "text-[var(--bb-ink)]"}`}><span className="block text-[10px] text-[var(--bb-muted)]">{labels.cumulative}</span>{" "}<span className="break-all">{displayMoney(pointValue(selected, "cumulativeNetFen"), numberFormat)}</span></p> : null}
           </div>
           {selected.href && selected.transactionCount > 0 ? (
             <Link className="bb-tap mt-1 inline-flex min-h-11 items-center text-xs font-semibold text-[var(--bb-primary)]" href={selected.href}>

@@ -4,6 +4,7 @@ import { BookOpen, CircleHelp, CirclePlus, Home, ListTodo, ScanLine, UserRound, 
 import Link from "next/link";
 import { VoiceEntryLink } from "@/components/voice-entry-link";
 import { AndroidUpdateButton } from "@/components/android-update-controls";
+import { AmountVisibilityToggle } from "@/components/amount-visibility-provider";
 import { DesktopUpdateButton } from "@/components/desktop-update-controls";
 import { IosUpdateButton } from "@/components/ios-update-controls";
 import { usePathname } from "next/navigation";
@@ -45,7 +46,10 @@ export function DesktopNav({ labels, locale, versionLabel }: DesktopNavProps) {
             <p className="text-base font-medium tracking-tight text-[var(--bb-primary)]">{labels.app.brand}</p>
             <p className="mt-1.5 text-xs text-[var(--bb-muted)]">{labels.app.tagline}</p>
           </div>
-          <LanguageToggle labels={labels.language} locale={locale} />
+          <div className="flex shrink-0 items-center gap-1">
+            <AmountVisibilityToggle locale={locale} testId="desktop-amount-visibility-toggle" />
+            <LanguageToggle labels={labels.language} locale={locale} />
+          </div>
         </div>
       </div>
       <nav className="flex-1 space-y-1 px-[min(0.75rem,12px)] py-3">

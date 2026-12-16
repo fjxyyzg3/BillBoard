@@ -30,6 +30,7 @@ export function buildLedgerSelectionHref(pathname: string, query: string, scope:
   // Management can archive the current target; keep its write target as a recoverable preference.
   if (pathname === "/ledgers") params.delete("entryLedger");
   else params.set("entryLedger", entryLedgerId);
+  params.delete("copyFrom");
   if (clearScopeFilters) for (const key of ["search", "amount", "record", "page", "filterError"]) params.delete(key);
   return `${pathname}?${params}`;
 }
@@ -44,8 +45,14 @@ export function LedgerProvider({ catalog, initialPreference, children }: { catal
   const selection = useMemo(() => {
     const current = new URLSearchParams(query);
     if (current.getAll("ledger").length > 1 || current.getAll("entryLedger").length > 1) throw new Error("Ledger is unavailable");
-    return resolveLedgerSelection({ ...catalog, preference, ledger: current.get("ledger"), entryLedgerId: current.get("entryLedger") });
-  }, [catalog, preference, query]);
+    return resolveLedgerSelection({
+      ...catalog,
+      preference,
+      ledger: current.get("ledger"),
+      entryLedgerId: current.get("entryLedger"),
+      allowArchivedEntryFallback: pathname === "/add" && current.has("copyFrom"),
+    });
+  }, [catalog, pathname, preference, query]);
   const ledger = catalog.ledgers.find((item) => item.id === selection.entryLedgerId)!;
   const serialized = serializeLedgerPreference({ ...catalog.identity, ...selection });
 

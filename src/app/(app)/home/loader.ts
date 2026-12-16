@@ -1,7 +1,7 @@
 import { type ReportAnalyticsLinks } from "@/components/report-analytics";
 import { requireAppSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { formatLocaleNumber, getMessages } from "@/lib/i18n";
+import { getMessages } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n-server";
 import { resolveLedgerPageContext } from "@/lib/ledgers/server";
 import { formatFen } from "@/lib/money";
@@ -189,18 +189,6 @@ export async function loadHomePage({ searchParams }: HomePageProps) {
     (sum, item) => sum + item.transactionCount,
     0,
   );
-  const categorySummaryLabel =
-    categoryType === "income"
-      ? categoryLabels.totalIncome(
-        formatFen(categoryData.totalFen),
-        formatLocaleNumber(categoryTransactionCount, locale),
-        categoryTransactionCount,
-      )
-      : categoryLabels.totalExpense(
-        formatFen(categoryData.totalFen),
-        formatLocaleNumber(categoryTransactionCount, locale),
-        categoryTransactionCount,
-      );
 
-  return { locale, report, householdMembers, actorMemberId, sharedParams, analytics, analyticsLinks, recordsHref, fullWidthSecondary, categoryType, categoryData, categoryEmpty, categorySummaryLabel };
+  return { locale, report, householdMembers, actorMemberId, sharedParams, analytics, analyticsLinks, recordsHref, fullWidthSecondary, categoryType, categoryData, categoryEmpty, categoryTransactionCount };
 }

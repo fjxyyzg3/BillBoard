@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { loadLedgerCatalog } from "@/lib/ledgers/server";
 import { LEDGER_PREFERENCE_COOKIE } from "@/lib/ledgers/selection";
+import { AMOUNT_VISIBILITY_COOKIE } from "@/lib/privacy/amount-visibility";
+import { readInitialAmountHidden } from "@/lib/privacy/amount-visibility-server";
 import { cookies } from "next/headers";
 import { signOutCurrentAccount } from "@/lib/auth/sign-out";
 import { getServerLocale } from "@/lib/i18n-server";
@@ -48,5 +50,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const cookieStore = await cookies();
   const choices = await db.user.findUnique({ where: { id: user.id }, select: { aiProcessingEnabled: true, voiceProcessingEnabled: true } });
   const initialProcessing = { ai: choices?.aiProcessingEnabled ?? false, voice: choices?.voiceProcessingEnabled ?? false, services: processingServices() };
-  return <EncryptionProvider identity={identity} locale={await getServerLocale()} status={status}><AppShell catalog={catalog} currentMemberId={user.memberId} initialProcessing={initialProcessing} initialPreference={cookieStore.get(LEDGER_PREFERENCE_COOKIE)?.value}>{children}</AppShell></EncryptionProvider>;
+  const amountVisibility = readInitialAmountHidden(cookieStore.get(AMOUNT_VISIBILITY_COOKIE)?.value, {
+    householdId: user.householdId,
+    memberId: user.memberId,
+    appSessionId: user.appSessionId,
+  });
+  return <EncryptionProvider identity={identity} locale={await getServerLocale()} status={status}><AppShell amountVisibilityScope={amountVisibility.scope} catalog={catalog} currentMemberId={user.memberId} initialAmountHidden={amountVisibility.hidden} initialProcessing={initialProcessing} initialPreference={cookieStore.get(LEDGER_PREFERENCE_COOKIE)?.value}>{children}</AppShell></EncryptionProvider>;
 }

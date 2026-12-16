@@ -6,6 +6,7 @@ import {
   randomBytes,
 } from "node:crypto";
 import { isRecordAmountFilter, type RecordAmountFilter } from "@/lib/records/amount-filter";
+import { MAX_RECORD_SEARCH_LENGTH } from "@/lib/records/filter";
 import { z } from "zod";
 import type { EntryContext } from "@/lib/transactions/entry-context";
 import type { LedgerScope } from "@/lib/ledgers/selection";
@@ -132,7 +133,7 @@ export function createRecordSearchToken(search: string, context: FilterContext):
   const normalizedSearch = search.trim();
 
   const normalizedContext = normalizeContext(context);
-  if (!normalizedSearch || !normalizedContext) {
+  if (!normalizedSearch || normalizedSearch.length > MAX_RECORD_SEARCH_LENGTH || !normalizedContext) {
     return undefined;
   }
 
@@ -144,7 +145,8 @@ export function decodeRecordSearchToken(
   context: FilterContext,
 ): string | undefined {
   const payload = decodeToken(token, context, TOKEN_AAD_PREFIX);
-  return typeof payload?.search === "string" ? payload.search.trim() || undefined : undefined;
+  const normalized = typeof payload?.search === "string" ? payload.search.trim() : "";
+  return normalized && normalized.length <= MAX_RECORD_SEARCH_LENGTH ? normalized : undefined;
 }
 
 export function createRecordAmountToken(

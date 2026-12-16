@@ -1,4 +1,5 @@
 import { CategoryBreakdown } from "@/components/category-breakdown";
+import { CategorySummaryText } from "@/components/masked-amount";
 import { MemberFilter } from "@/components/member-filter";
 import { Reveal } from "@/components/motion-primitives";
 import { ReportAnalytics } from "@/components/report-analytics";
@@ -48,7 +49,7 @@ function formatSignedFen(fen: number) {
 
 
 export function HomeView({ data }: { data: Awaited<ReturnType<typeof loadHomePage>> }) {
-  const { locale, report, householdMembers, actorMemberId, sharedParams, analytics, analyticsLinks, recordsHref, fullWidthSecondary, categoryType, categoryData, categoryEmpty, categorySummaryLabel } = data;
+  const { locale, report, householdMembers, actorMemberId, sharedParams, analytics, analyticsLinks, recordsHref, fullWidthSecondary, categoryType, categoryData, categoryEmpty, categoryTransactionCount } = data;
   const messages = getMessages(locale);
   const categoryLabels = messages.home.categories;
   return (
@@ -173,7 +174,14 @@ export function HomeView({ data }: { data: Awaited<ReturnType<typeof loadHomePag
               transactionCount: categoryLabels.transactionCount,
             }}
             locale={locale}
-            summaryLabel={categorySummaryLabel}
+            summaryLabel={
+              <CategorySummaryText
+                locale={locale}
+                totalFen={categoryData.totalFen}
+                transactionCount={categoryTransactionCount}
+                type={categoryType}
+              />
+            }
             totalExpenseLabel={(amountFen) => formatFen(amountFen)}
           />
         </div>

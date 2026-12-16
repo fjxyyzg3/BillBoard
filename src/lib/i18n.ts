@@ -312,7 +312,7 @@ export const messages = {
               title: "查找一笔记录",
               steps: [
                 "打开「记录」，先选择家庭总览或指定账本，再选择日期范围与归属成员。",
-                "通过「筛选」设置收支、分类和金额，也可搜索备注、分类或成员；用排序和分页继续查找。",
+                "通过「筛选」设置收支、分类和金额，也可搜索备注、分类或成员（最多 200 字）；列表上方常驻显示当前全部匹配记录的跨分页笔数与收支汇总。",
                 "从首页金额、分类或趋势进入记录时，检查页面保留的时间范围；找不到记录时扩大日期或清除筛选。"
               ],
               note: "家庭历史成员仍可筛选，归档账本的历史记录仍可查看。家庭总览包含所有账本。"
@@ -321,10 +321,10 @@ export const messages = {
               title: "修正或删除",
               steps: [
                 "点开记录，核对金额、收支方向、分类、时间、归属成员和备注。",
-                "修改后点击「保存修改」。需要移到账本时选择另一个有效账本，并核对目标后保存。",
+                "修改后点击「保存修改」。需要移到账本时选择另一个有效账本，并核对目标后保存。需要复用历史记录时点击「复制为新记录」，在「记一笔」中确认金额与时间后保存。",
                 "确实不再需要时点击「删除记录」并确认；随后核对列表和统计。"
               ],
-              note: "家庭有效成员共同维护账目。归档账本不能新增、修改、删除或移入移出记录，需要负责人先恢复。页面没有删除记录的自助撤销入口，请先确认。"
+              note: "家庭有效成员共同维护账目。归档账本不能新增、修改、删除或移入移出记录（但可复制历史记录到当前有效账本），需要负责人先恢复。页面没有删除记录的自助撤销入口，请先确认。"
             }
           ]
         },
@@ -378,7 +378,7 @@ export const messages = {
                 "在导出面板确认范围、归属成员和起止日期，点击「下载 Excel」。范围过大时缩短日期再试。",
                 "保存文件并按需要核对账本、成员、收支、分类、金额、时间、备注和来源。"
               ],
-              note: "导出包含归档账本和历史成员，排除已删除记录；搜索、收支、分类、金额筛选不影响导出。文件含财务明细，请妥善保存。"
+              note: "导出包含归档账本和历史成员，排除已删除记录；存在搜索、收支、分类或金额筛选时默认按当前筛选导出，也可取消勾选切回导出范围内全量记录。文件含财务明细，请妥善保存。"
             }
           ]
         },
@@ -541,8 +541,11 @@ export const messages = {
         closeConfirm: "我确认关闭此家庭，结束所有成员的家庭访问", closeSubmit: "确认关闭家庭", exportLink: "先导出账目", privacyLink: "隐私与数据删除申请",
       },
       exports: {
-        title: "导出账目", open: "导出", description: "导出所选账本、归属成员及日期内的有效账目，包含归档账本和历史成员。搜索、收支方向、分类和金额筛选不影响导出。",
+        title: "导出账目", open: "导出", description: "导出所选账本、归属成员及日期内的有效账目，包含归档账本和历史成员。存在搜索或明细筛选时默认按当前筛选导出，也可取消勾选导出全量。",
         memberLabel: "归属成员", allMembers: "全部成员",
+        applyFilters: "应用当前列表筛选",
+        applyFiltersAllHint: "取消勾选后将导出所选账本、成员与日期内的全部有效账目。",
+        filterSummaryTitle: "当前生效筛选",
         scope: "导出范围", from: "开始日期", to: "结束日期", submit: "下载 Excel", working: "正在生成…", cancel: "取消", complete: "已开始下载。",
         failed: "导出失败，请保留范围并重试。", unauthorized: "登录或家庭访问已失效，请重新登录。", busy: "导出繁忙，请稍后重试。", tooLarge: "范围过大，请缩短日期后重试。", invalid: "请选择有效日期范围。",
         columns: { ledger: "账本", actor: "归属成员", createdBy: "记录成员", type: "收支方向", category: "分类", amountYuan: "金额（元）", amountFen: "金额（分）", occurredAt: "发生时间（Asia/Shanghai）", note: "备注", source: "来源" },
@@ -818,6 +821,8 @@ export const messages = {
     },
     ui: {
       moreOptions: "更多选项",
+      hideAmounts: "隐藏金额",
+      showAmounts: "显示金额",
       skipToContent: "跳到主要内容",
       mainNavigation: "主要导航",
       selectedRangeExpense: "所选范围支出",
@@ -1229,8 +1234,8 @@ export const messages = {
         confirm: "确认记账结果",
         success: (count: number, incomeAmount: string | null, expenseAmount: string | null) => [
           `已记 ${count} 笔`,
-          ...(incomeAmount === null ? [] : [`收入 ¥${incomeAmount}`]),
-          ...(expenseAmount === null ? [] : [`支出 ¥${expenseAmount}`]),
+          ...(incomeAmount === null ? [] : [incomeAmount === "••••" ? `收入 ${incomeAmount}` : `收入 ¥${incomeAmount}`]),
+          ...(expenseAmount === null ? [] : [expenseAmount === "••••" ? `支出 ${expenseAmount}` : `支出 ¥${expenseAmount}`]),
         ].join("，"),
         errors: {
           INPUT_EMPTY: "请描述需要记录的收入或支出。",
@@ -1281,6 +1286,13 @@ export const messages = {
       searchFilters: "跳转到筛选条件",
       drillDownRange: "当前查看范围",
       returnToRange: "返回原时间范围",
+      summary: {
+        label: "匹配记录汇总",
+        count: (countLabel: string, _count: number) => `共 ${countLabel} 笔`,
+        expense: "支出",
+        income: "收入",
+        net: "结余",
+      },
     },
     import: {
       targetLedgerLabel: "目标账本",
@@ -1487,6 +1499,7 @@ export const messages = {
       discardChangesConfirm: "放弃未保存的修改？",
       createdBy: (date: string, member: string) => `${date} · 创建人 ${member}`,
       saveChanges: "保存修改",
+      copyRecord: "复制为新记录",
       deleteRecord: "删除记录",
       deleting: "删除中…",
       deleteConfirm: "删除这条记录？",
@@ -1794,7 +1807,7 @@ export const messages = {
               title: "Find a transaction",
               steps: [
                 "Open Records, choose the household overview or a ledger, and select a date range and attributed member.",
-                "Use Filters for income or expense, categories, and amounts. Search notes, categories, or members, and use sorting and pagination to continue.",
+                "Use Filters for income or expense, categories, and amounts. Search notes, categories, or members (up to 200 characters), and check the persistent cross-page summary above the list.",
                 "When arriving from a Home total, category, or chart date, check the retained date range. Widen the dates or clear filters if a record is missing."
               ],
               note: "Former members remain available in filters. Archived ledger history is still readable, and the household overview includes all ledgers."
@@ -1803,10 +1816,10 @@ export const messages = {
               title: "Correct or delete a record",
               steps: [
                 "Open a record and review its amount, direction, category, time, member, and note.",
-                "Make your corrections and select Save changes. To move a record, select another active ledger and verify the destination before saving.",
+                "Make your corrections and select Save changes. To move a record, select another active ledger and verify the destination before saving. To reuse a past record, select Copy as new record and confirm the prefilled entry in Add.",
                 "If the record is no longer needed, select Delete record and confirm, then check the list and totals."
               ],
-              note: "Active household members jointly maintain records. Archived ledgers cannot receive, edit, delete, or move records until the owner restores them. There is no self-service undo for deleted records, so check before confirming."
+              note: "Active household members jointly maintain records. Archived ledgers cannot receive, edit, delete, or move records until the owner restores them, though historical records can still be copied to an active ledger. There is no self-service undo for deleted records, so check before confirming."
             }
           ]
         },
@@ -1860,7 +1873,7 @@ export const messages = {
                 "Check the scope, attributed member, and start and end dates in the export panel. Select Download Excel. If the range is too large, shorten it and retry.",
                 "Save the file and review its ledger, members, direction, category, amount, time, note, and source as needed."
               ],
-              note: "Exports include archived ledgers and former members but exclude deleted records. Search, direction, category, and amount filters do not affect exports. Keep the downloaded financial details secure."
+              note: "Exports include archived ledgers and former members but exclude deleted records. Active search, direction, category, and amount filters apply by default and can be unchecked to export all records in range. Keep the downloaded financial details secure."
             }
           ]
         },
@@ -2023,8 +2036,11 @@ export const messages = {
         closeConfirm: "I confirm closing this household and ending household access for all members", closeSubmit: "Close household", exportLink: "Export records first", privacyLink: "Privacy and deletion requests",
       },
       exports: {
-        title: "Export records", open: "Export", description: "Export active records for the selected ledger, attributed member and dates, including archived ledgers and former members. Search, direction, category and amount filters do not affect the export.",
+        title: "Export records", open: "Export", description: "Export active records for the selected ledger, attributed member and dates, including archived ledgers and former members. Active search or detail filters apply by default and can be unchecked to export all records in range.",
         memberLabel: "Attributed member", allMembers: "All members",
+        applyFilters: "Apply current list filters",
+        applyFiltersAllHint: "Uncheck to export all active records in the selected ledger, member and date range.",
+        filterSummaryTitle: "Active filters",
         scope: "Export scope", from: "From date", to: "To date", submit: "Download Excel", working: "Preparing…", cancel: "Cancel", complete: "Download started.",
         failed: "Export failed. Keep your range and retry.", unauthorized: "Your sign-in or household access has ended. Sign in again.", busy: "Exports are busy. Please retry later.", tooLarge: "The range is too large. Select fewer dates and retry.", invalid: "Choose a valid date range.",
         columns: { ledger: "Ledger", actor: "Attributed member", createdBy: "Recorded by", type: "Direction", category: "Category", amountYuan: "Amount (CNY)", amountFen: "Amount (fen)", occurredAt: "Occurred at (Asia/Shanghai)", note: "Note", source: "Source" },
@@ -2300,6 +2316,8 @@ export const messages = {
     },
     ui: {
       moreOptions: "More options",
+      hideAmounts: "Hide amounts",
+      showAmounts: "Show amounts",
       skipToContent: "Skip to main content",
       mainNavigation: "Main navigation",
       selectedRangeExpense: "Spending in this period",
@@ -2717,8 +2735,8 @@ export const messages = {
         confirm: "Confirm entry result",
         success: (count: number, incomeAmount: string | null, expenseAmount: string | null) => [
           `${count} transaction${count === 1 ? "" : "s"} recorded`,
-          ...(incomeAmount === null ? [] : [`income ¥${incomeAmount}`]),
-          ...(expenseAmount === null ? [] : [`expenses ¥${expenseAmount}`]),
+          ...(incomeAmount === null ? [] : [incomeAmount === "••••" ? `income ${incomeAmount}` : `income ¥${incomeAmount}`]),
+          ...(expenseAmount === null ? [] : [expenseAmount === "••••" ? `expenses ${expenseAmount}` : `expenses ¥${expenseAmount}`]),
         ].join(", "),
         errors: {
           INPUT_EMPTY: "Describe the income or expenses you want to record.",
@@ -2772,6 +2790,13 @@ export const messages = {
       searchFilters: "Jump to filters",
       drillDownRange: "Current date range",
       returnToRange: "Return to original range",
+      summary: {
+        label: "Matching records summary",
+        count: (countLabel: string, count: number) => `${countLabel} record${count === 1 ? "" : "s"}`,
+        expense: "Expense",
+        income: "Income",
+        net: "Net",
+      },
     },
     import: {
       targetLedgerLabel: "Target ledger",
@@ -2982,6 +3007,7 @@ export const messages = {
       discardChangesConfirm: "Discard unsaved changes?",
       createdBy: (date: string, member: string) => `${date} • created by ${member}`,
       saveChanges: "Save changes",
+      copyRecord: "Copy as new record",
       deleteRecord: "Delete record",
       deleting: "Deleting…",
       deleteConfirm: "Delete this record?",

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { getMessages, type Locale } from "@/lib/i18n";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 import type { AnalyticsComparison } from "@/lib/reports/analytics-types";
 
 export type ReportPeriodLinks = { all: string; expense: string; income: string };
@@ -14,11 +15,13 @@ export type ReportAnalyticsLinks = {
   annual: string | null;
 };
 
-export function analysisMoney(fen: number, locale: Locale) {
+export function analysisMoney(fen: number, locale: Locale, hidden = false) {
+  if (hidden) return MASKED_AMOUNT_TEXT;
   return new Intl.NumberFormat(locale, { style: "currency", currency: "CNY" }).format(fen / 100);
 }
 
-export function analysisDelta(fen: number, locale: Locale) {
+export function analysisDelta(fen: number, locale: Locale, hidden = false) {
+  if (hidden) return MASKED_AMOUNT_TEXT;
   return `${fen > 0 ? "+" : ""}${analysisMoney(fen, locale)}`;
 }
 

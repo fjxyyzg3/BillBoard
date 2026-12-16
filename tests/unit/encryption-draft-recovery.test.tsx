@@ -12,7 +12,13 @@ vi.mock("react", async (original) => ({
     return [harness.states[index], (next: unknown) => { harness.states[index] = typeof next === "function" ? next(harness.states[index]) : next; }];
   },
   useEffect: (work: () => void) => harness.effects.push(work),
+  useContext: (context: { _currentValue?: unknown }) => context._currentValue,
   useRef: (initial: unknown) => ({ current: initial }), useId: () => "transaction-form",
+}));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/add",
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("motion/react", () => ({ useReducedMotion: () => true, motion: { div: "div", circle: "circle", path: "path" }, AnimatePresence: "div" }));
 vi.mock("@/app/(app)/add/actions", () => ({ submitTransaction: vi.fn() }));

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { CategoryListExpander } from "@/components/category-list-expander";
 import { CategoryIconBadge } from "@/components/category-icon-badge";
+import { MaskedAmount } from "@/components/masked-amount";
 import { getCategoryChartColor } from "@/lib/category-palette";
 import { formatLocaleNumber, getCategoryDisplayName, getMessages, type Locale } from "@/lib/i18n";
 
@@ -24,7 +25,7 @@ type CategoryBreakdownProps = {
     transactionCount: (countLabel: string, count: number) => string;
   };
   locale: Locale;
-  summaryLabel?: string;
+  summaryLabel?: ReactNode;
   totalExpenseLabel: (amountFen: number) => string;
 };
 
@@ -153,7 +154,7 @@ export function CategoryBreakdown({
             </p>
           </div>
           <p className="ios-amount whitespace-nowrap text-right text-sm font-medium text-[var(--bb-ink)]">
-            {totalExpenseLabel(item.amountFen)}
+            <MaskedAmount>{totalExpenseLabel(item.amountFen)}</MaskedAmount>
           </p>
         </div>
         <div className="mt-2 h-1 rounded-full bg-[var(--bb-warm-surface)]">

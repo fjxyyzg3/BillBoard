@@ -7,10 +7,23 @@ import { saveIosExport } from "@/lib/ios-export";
 import { Download } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { IosSelect } from "@/components/ios-select";
 import styles from "./finance-b2.module.css";
 import { getMessages, type Locale } from "@/lib/i18n";
+import { formatFen } from "@/lib/money";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
+import type { RecordAmountFilter } from "@/lib/records/amount-filter";
+import type { RecordTypeFilter } from "@/lib/records/filter";
 import { isValidReportDate } from "@/lib/reports/report-range";
+
+export type RecordExportActiveFilters = {
+  type?: RecordTypeFilter;
+  categoryId?: string;
+  categoryLabel?: string;
+  search?: string;
+  amountFilter?: RecordAmountFilter;
+};
 
 type Props = {
   ledgerId?: string;
@@ -20,14 +33,60 @@ type Props = {
   from: string;
   to: string;
   locale: Locale;
+  activeFilters?: RecordExportActiveFilters;
 };
 
-export function RecordExport({ ledgerId, actorMemberId: currentActorMemberId, members = [], scopeName, from: currentFrom, to: currentTo, locale }: Props) {
-  const labels = getMessages(locale).safeguards.exports;
+function formatAmountSummary(amountFilter: RecordAmountFilter) {
+  if (amountFilter.mode === "exact") {
+    return `¥${formatFen(amountFilter.valueFen)}`;
+  }
+  if (amountFilter.minFen === undefined) {
+    return `≤ ¥${formatFen(amountFilter.maxFen!)}`;
+  }
+  if (amountFilter.maxFen === undefined) {
+    return `≥ ¥${formatFen(amountFilter.minFen)}`;
+  }
+  return `¥${formatFen(amountFilter.minFen)} – ${formatFen(amountFilter.maxFen)}`;
+}
+
+function getFilterSignature(filters?: RecordExportActiveFilters) {
+  if (!filters) return "";
+  return JSON.stringify({
+    type: filters.type ?? null,
+    categoryId: filters.categoryId ?? null,
+    search: filters.search ?? null,
+    amountFilter: filters.amountFilter ?? null,
+  });
+}
+
+export function RecordExport({
+  ledgerId,
+  actorMemberId: currentActorMemberId,
+  members = [],
+  scopeName,
+  from: currentFrom,
+  to: currentTo,
+  locale,
+  activeFilters,
+}: Props) {
+  const { hidden: amountsHidden } = useAmountVisibility();
+  const messages = getMessages(locale);
+  const labels = messages.safeguards.exports;
+  const hasDetailFilters = Boolean(
+    activeFilters && (
+      activeFilters.type ||
+      activeFilters.categoryId ||
+      activeFilters.search ||
+      activeFilters.amountFilter
+    ),
+  );
+  const filterSignature = getFilterSignature(activeFilters);
+
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState(currentFrom);
   const [to, setTo] = useState(currentTo);
   const [actorMemberId, setActorMemberId] = useState(currentActorMemberId ?? "");
+  const [applyFilters, setApplyFilters] = useState(hasDetailFilters);
   const [working, setWorking] = useState(false);
   const [status, setStatus] = useState("");
   const controller = useRef<AbortController | undefined>(undefined);
@@ -36,6 +95,7 @@ export function RecordExport({ ledgerId, actorMemberId: currentActorMemberId, me
   const formId = useId();
   const mounted = useRef(true);
   const currentRange = useRef({ from: currentFrom, to: currentTo });
+  const currentFiltersRef = useRef(filterSignature);
 
   useEffect(() => {
     mounted.current = true;
@@ -48,6 +108,10 @@ export function RecordExport({ ledgerId, actorMemberId: currentActorMemberId, me
       setTo(currentTo);
       currentRange.current = { from: currentFrom, to: currentTo };
     }
+    if (currentFiltersRef.current !== filterSignature) {
+      setApplyFilters(hasDetailFilters);
+      currentFiltersRef.current = filterSignature;
+    }
     setStatus("");
     setOpen(true);
   }
@@ -56,6 +120,13 @@ export function RecordExport({ ledgerId, actorMemberId: currentActorMemberId, me
     controller.current?.abort();
     setOpen(false);
   }
+
+  const filterChips = hasDetailFilters && activeFilters ? [
+    ...(activeFilters.search ? [{ key: "search", text: `${messages.common.search}: ${activeFilters.search}` }] : []),
+    ...(activeFilters.type ? [{ key: "type", text: `${messages.common.type}: ${activeFilters.type === "income" ? labels.income : labels.expense}` }] : []),
+    ...(activeFilters.categoryId ? [{ key: "category", text: `${messages.common.category}: ${activeFilters.categoryLabel ?? activeFilters.categoryId}` }] : []),
+    ...(activeFilters.amountFilter ? [{ key: "amount", text: `${messages.common.amount}: ${amountsHidden ? MASKED_AMOUNT_TEXT : formatAmountSummary(activeFilters.amountFilter)}` }] : []),
+  ] : [];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,9 +142,26 @@ export function RecordExport({ ledgerId, actorMemberId: currentActorMemberId, me
     setWorking(true);
     setStatus("");
     try {
+      const filtersPayload = hasDetailFilters && applyFilters && activeFilters
+        ? {
+            ...(activeFilters.type ? { type: activeFilters.type } : {}),
+            ...(activeFilters.categoryId ? { categoryId: activeFilters.categoryId } : {}),
+            ...(activeFilters.search ? { search: activeFilters.search } : {}),
+            ...(activeFilters.amountFilter ? { amountFilter: activeFilters.amountFilter } : {}),
+          }
+        : undefined;
       const response = await fetch("/api/records/export", {
         method: "POST", cache: "no-store", credentials: "same-origin", signal: pending.signal,
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ledgerId, actorMemberId: actorMemberId || undefined, from, to, locale, encryption: getEncryptionInput() }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ledgerId,
+          actorMemberId: actorMemberId || undefined,
+          from,
+          to,
+          locale,
+          ...(filtersPayload ? { filters: filtersPayload } : {}),
+          encryption: getEncryptionInput(),
+        }),
       });
       if (!response.ok) {
         const result = await response.json().catch(() => undefined) as { error?: string } | undefined;
@@ -133,6 +221,38 @@ export function RecordExport({ ledgerId, actorMemberId: currentActorMemberId, me
           <label className="block min-w-0 space-y-2 text-sm font-medium text-[var(--bb-ink)]">{labels.from}<input className="ios-field min-h-12 w-full min-w-0" disabled={working} onChange={(event) => setFrom(event.target.value)} ref={firstField} required type="date" value={from} /></label>
           <label className="block min-w-0 space-y-2 text-sm font-medium text-[var(--bb-ink)]">{labels.to}<input className="ios-field min-h-12 w-full min-w-0" disabled={working} onChange={(event) => setTo(event.target.value)} required type="date" value={to} /></label>
         </div>
+        {hasDetailFilters ? (
+          <div className="space-y-2.5 rounded-2xl border border-[var(--bb-warm-line)] bg-[var(--bb-warm-surface)] p-3.5" data-testid="records-export-filters">
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-[var(--bb-ink)]">
+              <input
+                checked={applyFilters}
+                className="h-4 w-4 accent-[var(--bb-primary)]"
+                data-testid="records-export-apply-filters"
+                disabled={working}
+                onChange={(event) => setApplyFilters(event.target.checked)}
+                type="checkbox"
+              />
+              <span>{labels.applyFilters}</span>
+            </label>
+            {applyFilters ? (
+              <div className="space-y-1.5">
+                <p className="text-xs text-[var(--bb-muted)]">{labels.filterSummaryTitle}</p>
+                <ul className="flex flex-wrap gap-1.5">
+                  {filterChips.map((chip) => (
+                    <li
+                      className="max-w-full break-words rounded-full border border-[var(--bb-warm-line)] bg-white px-2.5 py-1 text-xs text-[var(--bb-ink)]"
+                      key={chip.key}
+                    >
+                      {chip.text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="text-xs leading-5 text-[var(--bb-muted)]">{labels.applyFiltersAllHint}</p>
+            )}
+          </div>
+        ) : null}
         <p aria-live="polite" className="text-sm leading-6 text-[var(--bb-ink)]" role="status">{status}</p>
       </form>
     </BottomSheet>

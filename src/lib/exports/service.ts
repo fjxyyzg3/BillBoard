@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import type { HouseholdSession } from "@/lib/auth/household-context";
 import { authorizeLedgerReadScope } from "@/lib/ledgers/server";
 import { authorizeMemberReadScope } from "@/lib/records/member-filter";
+import { matchesRecordFilter, resolveSearchCategoryIds, toPrismaTransactionType } from "@/lib/records/filter";
 import { db } from "@/lib/db";
 import { acquireResourceLease, assertResourceLease, releaseResourceLease, ResourceBusyError, ResourceExpiredError } from "@/lib/resources/admission";
 import { RecordExportError, type RecordExportInput } from "./input";
@@ -103,6 +104,42 @@ export async function generateRecordExport(session: ExportSession, input: Record
     temporary = await createRecordExportFile();
     const filename = temporary.filename;
     const result = await db.$transaction(async (tx) => {
+      const filters = input.filters;
+      const searchCategoryIds = filters?.search
+        ? resolveSearchCategoryIds(
+            await tx.category.findMany({ where: { isActive: true }, select: { id: true, name: true } }),
+            filters.search,
+            input.locale,
+          )
+        : undefined;
+      const unencryptedSearchWhere: Prisma.TransactionWhereInput = !encrypted && filters?.search
+        ? {
+            OR: [
+              { note: { contains: filters.search, mode: "insensitive" } },
+              { actorMember: { memberName: { contains: filters.search, mode: "insensitive" } } },
+              ...(searchCategoryIds && searchCategoryIds.length > 0 ? [{ categoryId: { in: searchCategoryIds } }] : []),
+            ],
+          }
+        : {};
+      const unencryptedDetailWhere: Prisma.TransactionWhereInput = !encrypted && filters
+        ? {
+            ...(filters.type ? { type: toPrismaTransactionType(filters.type) } : {}),
+            ...(filters.categoryId ? { categoryId: filters.categoryId } : {}),
+            ...(filters.amountFilter
+              ? {
+                  amountFen:
+                    filters.amountFilter.mode === "exact"
+                      ? filters.amountFilter.valueFen
+                      : {
+                          ...(filters.amountFilter.minFen !== undefined ? { gte: filters.amountFilter.minFen } : {}),
+                          ...(filters.amountFilter.maxFen !== undefined ? { lte: filters.amountFilter.maxFen } : {}),
+                        },
+                }
+              : {}),
+            ...unencryptedSearchWhere,
+          }
+        : {};
+
       async function* rows(): AsyncGenerator<RecordExportRow> {
         let cursor: string | undefined;
         while (true) {
@@ -114,11 +151,12 @@ export async function generateRecordExport(session: ExportSession, input: Record
               ...(input.ledgerId ? { ledgerId: input.ledgerId } : {}),
               ...(input.actorMemberId ? { actorMemberId: input.actorMemberId } : {}),
               ...(!encrypted ? { occurredAt: { gte: input.range.from, lte: input.range.to } } : {}),
+              ...unencryptedDetailWhere,
               ...(cursor ? { id: { gt: cursor } } : {}),
             },
             orderBy: { id: "asc" }, take: BATCH_SIZE,
             select: {
-              id: true, amountFen: true, occurredAt: true, note: true, type: true, source: true,
+              id: true, amountFen: true, occurredAt: true, note: true, type: true, source: true, categoryId: true,
               ledger: { select: { name: true, archivedAt: true } },
               category: { select: { name: true } },
               actorMember: { select: { memberName: true, leftAt: true, user: { select: { status: true } } } },
@@ -126,7 +164,27 @@ export async function generateRecordExport(session: ExportSession, input: Record
             },
           });
           for (const row of batch) {
-            if (encrypted && (row.occurredAt < input.range.from || row.occurredAt > input.range.to)) continue;
+            if (encrypted) {
+              const matched = matchesRecordFilter(
+                {
+                  type: row.type,
+                  categoryId: row.categoryId,
+                  amountFen: row.amountFen,
+                  occurredAt: row.occurredAt,
+                  note: row.note,
+                  actorMemberName: row.actorMember.memberName,
+                },
+                {
+                  rangeBounds: input.range,
+                  type: filters?.type,
+                  categoryId: filters?.categoryId,
+                  amountFilter: filters?.amountFilter,
+                  search: filters?.search,
+                  searchCategoryIds,
+                },
+              );
+              if (!matched) continue;
+            }
             yield {
             ledgerName: row.ledger.name, ledgerArchived: row.ledger.archivedAt !== null,
             actorMemberName: row.actorMember.memberName, actorMemberInactive: row.actorMember.leftAt !== null || row.actorMember.user.status !== "ACTIVE",

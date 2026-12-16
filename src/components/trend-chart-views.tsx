@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { TrendChartPlot, type TrendChartPlotLabels, type TrendPoint, type TrendView } from "@/components/trend-chart-plot";
 import type { Locale } from "@/lib/i18n";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 
 type TrendChartViewsProps = {
   contextKey?: string;
@@ -30,6 +32,7 @@ type TrendChartViewsProps = {
 };
 
 export function TrendChartViews({ contextKey, labels, locale, monthlyPoints, points }: TrendChartViewsProps) {
+  const { hidden } = useAmountVisibility();
   const [view, setView] = useState<TrendView>("cashflow");
   const activePoints = view === "cashflow" ? points : monthlyPoints;
   const lastMonth = monthlyPoints.at(-1);
@@ -61,8 +64,8 @@ export function TrendChartViews({ contextKey, labels, locale, monthlyPoints, poi
       <div className="mt-5 flex min-w-0 flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <p className="text-[11px] text-[var(--bb-muted)]">{valueLabel}</p>
-          <p className={`mt-1 break-all text-[clamp(1.25rem,5vw,1.75rem)] font-normal leading-tight tabular-nums ${valueFen < 0 ? "text-[var(--bb-danger)]" : "text-[var(--bb-ink)]"}`}>
-            {valueFen < 0 ? "−" : ""}<span className="mr-1 text-[0.7em]">¥</span>{numberFormat.format(Math.abs(valueFen) / 100)}
+          <p className={`mt-1 break-all text-[clamp(1.25rem,5vw,1.75rem)] font-normal leading-tight tabular-nums ${!hidden && valueFen < 0 ? "text-[var(--bb-danger)]" : "text-[var(--bb-ink)]"}`}>
+            {hidden ? MASKED_AMOUNT_TEXT : <>{valueFen < 0 ? "−" : ""}<span className="mr-1 text-[0.7em]">¥</span>{numberFormat.format(Math.abs(valueFen) / 100)}</>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--bb-muted)]">

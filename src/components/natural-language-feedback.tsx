@@ -1,10 +1,13 @@
 "use client";
 
+import { useAmountVisibility } from "@/components/amount-visibility-provider";
 import { getLedgerDisplayName, getMessages, type Locale } from "@/lib/i18n";
+import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 import { normalizeNaturalLanguageText } from "@/lib/transactions/natural-language-protocol";
 import type { EntryFeedback } from "@/lib/transactions/natural-language-controller";
 
 export function NaturalLanguageFeedback({ feedback, id, text, locale }: { feedback: EntryFeedback | null; id?: string; text: string; locale: Locale }) {
+  const { hidden } = useAmountVisibility();
   if (!feedback) return null;
   const labels = getMessages(locale).add.naturalLanguage;
   const result = feedback.result;
@@ -24,11 +27,16 @@ export function NaturalLanguageFeedback({ feedback, id, text, locale }: { feedba
   }
   if (result.status !== "success") return null;
   const formatter = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const incomeText = result.incomeCount
+    ? (hidden ? MASKED_AMOUNT_TEXT : formatter.format(result.incomeAmountFen / 100))
+    : null;
+  const expenseText = result.expenseCount
+    ? (hidden ? MASKED_AMOUNT_TEXT : formatter.format(result.expenseAmountFen / 100))
+    : null;
   return <div className="space-y-1" role="status">
     {feedback.target ? <p className="text-xs text-[var(--bb-muted)]">{getMessages(locale).ledgers.target} · {getLedgerDisplayName(feedback.target.ledgerName, locale)}</p> : null}
     <p className="text-sm font-semibold text-[var(--bb-income-ink)]">
-    {labels.success(result.count, result.incomeCount ? formatter.format(result.incomeAmountFen / 100) : null,
-      result.expenseCount ? formatter.format(result.expenseAmountFen / 100) : null)}
+    {labels.success(result.count, incomeText, expenseText)}
     </p>
   </div>;
 }

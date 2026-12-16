@@ -86,8 +86,11 @@ test("downloads the selected family dates as safe Excel on a phone, including ar
   await page.getByRole("button", { name: "导出", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "导出账目", exact: true });
   await expect(dialog).toContainText("归属成员及日期");
-  await expect(dialog).toContainText("筛选不影响导出");
+  await expect(dialog).toContainText("默认按当前筛选导出");
   await expect(dialog).toContainText("家庭总览");
+  const applyFiltersCheckbox = dialog.getByTestId("records-export-apply-filters");
+  await expect(applyFiltersCheckbox).toBeChecked();
+  await applyFiltersCheckbox.uncheck();
   await dialog.getByLabel("开始日期", { exact: true }).fill("2026-10-01");
   await dialog.getByLabel("结束日期", { exact: true }).fill("2026-10-31");
   for (const width of [390, 768, 1440]) {
@@ -140,6 +143,7 @@ test("follows the selected historical member and explicitly switches export back
   await page.goto(`/records?ledger=all&member=${encodeURIComponent(historicalMemberId)}&mode=custom&start=2026-10-01&end=2026-10-31&type=income`);
   await page.getByRole("button", { name: "导出", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "导出账目", exact: true });
+  await dialog.getByTestId("records-export-apply-filters").uncheck();
   const member = dialog.getByRole("combobox", { name: "归属成员", exact: true });
   await expect(member).toHaveValue(historicalMemberId);
   await expect(member.locator("option:checked")).toContainText("导出历史成员");

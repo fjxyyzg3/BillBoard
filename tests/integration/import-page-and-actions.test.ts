@@ -119,6 +119,15 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/records/list-records", () => ({
   listRecords: listRecordsMock,
+  queryRecordsPageWithSummary: async (input: Record<string, unknown>) => {
+    const rows = (await listRecordsMock(input)) ?? [];
+    return {
+      records: rows,
+      hasNextPage: false,
+      summary: { totalCount: rows.length, expenseCount: 0, incomeCount: 0, expenseFen: 0, incomeFen: 0, netFen: 0 },
+      selectedRecord: null,
+    };
+  },
   RECORDS_PAGE_SIZE: 100,
 }));
 

@@ -48,6 +48,7 @@ export function resolveLedgerSelection(input: {
   preference?: LedgerPreference;
   ledger?: string | null;
   entryLedgerId?: string | null;
+  allowArchivedEntryFallback?: boolean;
 }): { scope: LedgerScope; entryLedgerId: string } {
   const defaultLedger = input.ledgers.find((ledger) => ledger.isDefault && ledger.archivedAt === null);
   if (!defaultLedger) throw new Error("Ledger is unavailable");
@@ -67,8 +68,15 @@ export function resolveLedgerSelection(input: {
   const activeLedger = (id: string | undefined) => input.ledgers.find((ledger) => ledger.id === id && ledger.archivedAt === null);
   if (input.entryLedgerId !== undefined && input.entryLedgerId !== null) {
     const explicitTarget = activeLedger(input.entryLedgerId);
-    if (!explicitTarget) throw new Error("Ledger is unavailable");
-    return { scope, entryLedgerId: explicitTarget.id };
+    if (explicitTarget) {
+      return { scope, entryLedgerId: explicitTarget.id };
+    }
+    const isKnownArchivedLedger =
+      input.allowArchivedEntryFallback &&
+      input.ledgers.some((ledger) => ledger.id === input.entryLedgerId && ledger.archivedAt !== null);
+    if (!isKnownArchivedLedger) {
+      throw new Error("Ledger is unavailable");
+    }
   }
   const viewedLedgerId = scope.kind === "ledger" ? scope.ledgerId : undefined;
   const entryLedger = activeLedger(viewedLedgerId) ?? activeLedger(preference?.entryLedgerId) ?? defaultLedger;

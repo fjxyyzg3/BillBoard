@@ -355,4 +355,94 @@ describe("authorized consistent Excel export", () => {
     state.session = undefined;
     expect((await POST(request(value))).status).toBe(401);
   });
+
+  it("exports filtered rows for unencrypted and encrypted households and rejects invalid filter bounds", async () => {
+    const request = (body: unknown) => new Request("http://localhost:2500/api/records/export", {
+      method: "POST",
+      headers: { origin: "http://localhost:2500", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    expect((await POST(request({ from: "2026-10-01", to: "2026-10-31", locale: "zh-CN", filters: { search: "a".repeat(201) } }))).status).toBe(400);
+    expect((await POST(request({ from: "2026-10-01", to: "2026-10-31", locale: "zh-CN", filters: { amountFilter: { mode: "exact", valueFen: 2_147_483_648 } } }))).status).toBe(400);
+    expect((await POST(request({ from: "2026-10-01", to: "2026-10-31", locale: "zh-CN", filters: { amountFilter: { mode: "range" } } }))).status).toBe(400);
+    expect((await POST(request({ from: "2026-10-01", to: "2026-10-31", locale: "zh-CN", filters: { amountFilter: { mode: "range", minFen: 500, maxFen: 100 } } }))).status).toBe(400);
+
+    const filteredArtifact = await generate({
+      filters: {
+        type: "expense",
+        search: plaintextCanary.toLowerCase(),
+        amountFilter: { mode: "range", minFen: 150, maxFen: 250 },
+      },
+    });
+    expect(filteredArtifact.rowCount).toBe(1);
+    const filteredSheet = await read(filteredArtifact);
+    expect(filteredSheet.rowCount).toBe(2);
+    expect(filteredSheet.getRow(2).getCell(7).value).toBe(200);
+    expect(filteredSheet.getRow(2).getCell(9).text).toBe(plaintextCanary);
+
+    const zeroArtifact = await generate({
+      filters: { search: "definitely-no-match-999999" },
+    });
+    expect(zeroArtifact.rowCount).toBe(0);
+    const zeroSheet = await read(zeroArtifact);
+    expect(zeroSheet.rowCount).toBe(1);
+
+    const { PrismaClient } = await import("@prisma/client");
+    const { createHouseholdCode, createKeyRing, sealKeyRing } = await import("@/lib/encryption/crypto");
+    const { runEncryptionContext } = await import("@/lib/encryption/request-context");
+    const raw = new PrismaClient();
+    const encUser = await raw.user.create({ data: { email: `enc-exp-${randomUUID()}@example.test`, displayName: "Enc Export", passwordHash: "not-used" } });
+    const encHousehold = await raw.household.create({ data: { name: "Enc Export Household" } });
+    const encMember = await raw.householdMember.create({ data: { householdId: encHousehold.id, userId: encUser.id, memberName: "加密成员", role: "OWNER" } });
+    const encAppSession = await raw.appSession.create({ data: { sessionKey: randomUUID(), userId: encUser.id, memberId: encMember.id, expiresAt: new Date(Date.now() + 3_600_000) } });
+    const code = createHouseholdCode(encHousehold.id);
+    const ring = createKeyRing(code);
+    await raw.householdEncryption.create({
+      data: { householdId: encHousehold.id, mode: "ENCRYPTED", revision: 1, generation: ring.generation, keyVersion: ring.currentKeyVersion, sealedKeyRing: await sealKeyRing(code, ring) },
+    });
+
+    try {
+      const encSession: FixtureSession = {
+        id: encUser.id, email: encUser.email, name: encUser.displayName,
+        householdId: encHousehold.id, memberId: encMember.id, appSessionId: encAppSession.id, role: "OWNER",
+      };
+      const encryptedSheet = await runEncryptionContext(
+        { session: encSession, mode: "ENCRYPTED", configMode: "ENCRYPTED", revision: 1, ring: structuredClone(ring), expiresAt: Date.now() + 180_000, disposed: false, readOnly: false },
+        async () => {
+          const encLedger = await db.ledger.create({ data: { householdId: encHousehold.id, name: "Default", isDefault: true } });
+          await db.transaction.createMany({
+            data: [
+              { householdId: encHousehold.id, ledgerId: encLedger.id, actorMemberId: encMember.id, createdByMemberId: encMember.id, categoryId, type: "EXPENSE", amountFen: 200, occurredAt: new Date("2026-10-15T04:00:00Z"), note: plaintextCanary },
+              { householdId: encHousehold.id, ledgerId: encLedger.id, actorMemberId: encMember.id, createdByMemberId: encMember.id, categoryId, type: "EXPENSE", amountFen: 400, occurredAt: new Date("2026-10-16T04:00:00Z"), note: "Unmatched encrypted row" },
+            ],
+          });
+          const encryptedArtifact = await generateRecordExport(
+            encSession,
+            parseRecordExportInput({
+              from: "2026-10-01",
+              to: "2026-10-31",
+              locale: "zh-CN",
+              filters: { type: "expense", search: plaintextCanary.toLowerCase(), amountFilter: { mode: "exact", valueFen: 200 } },
+            }),
+          );
+          artifacts.push(encryptedArtifact);
+          expect(encryptedArtifact.rowCount).toBe(1);
+          const download = await encryptedArtifact.claim(encSession);
+          const bytes = Buffer.from(await new Response(download.body).arrayBuffer());
+          const workbook = new ExcelJS.Workbook();
+          await workbook.xlsx.load(bytes);
+          return workbook.worksheets[0];
+        },
+      );
+      expect(encryptedSheet.rowCount).toBe(2);
+      expect(encryptedSheet.getRow(2).getCell(7).value).toBe(200);
+    } finally {
+      await raw.transaction.deleteMany({ where: { householdId: encHousehold.id } });
+      await raw.appSession.deleteMany({ where: { userId: encUser.id } });
+      await raw.household.deleteMany({ where: { id: encHousehold.id } });
+      await raw.user.deleteMany({ where: { id: encUser.id } });
+      await raw.$disconnect();
+    }
+  });
 });

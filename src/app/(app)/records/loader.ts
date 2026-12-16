@@ -1,11 +1,11 @@
 import { requireAppSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { getCategoryDisplayName } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n-server";
 import { resolveLedgerPageContext } from "@/lib/ledgers/server";
 import { recordAppEvent } from "@/lib/ops/record-event";
 import type { RecordAmountFilterError } from "@/lib/records/amount-filter";
-import { listRecords, RECORDS_PAGE_SIZE, type RecordListItem } from "@/lib/records/list-records";
+import { resolveSearchCategoryIds } from "@/lib/records/filter";
+import { queryRecordsPageWithSummary, RECORDS_PAGE_SIZE, type RecordListItem } from "@/lib/records/list-records";
 import { authorizeMemberReadScope, parseMemberFilter } from "@/lib/records/member-filter";
 import { decodeRecordAmountToken, decodeRecordSearchToken } from "@/lib/records/search-token";
 import { parseRecordSort } from "@/lib/records/sort";
@@ -221,16 +221,8 @@ export async function loadRecordsPage({ searchParams }: RecordsPageProps) {
       ? { from: drillDownFrom, to: drillDownTo }
       : selectedRangeBounds;
 
-  const searchCategoryIds = searchTerm
-    ? categories
-      .filter((category) =>
-        getCategoryDisplayName(category.name, locale)
-          .toLocaleLowerCase(locale)
-          .includes(searchTerm.toLocaleLowerCase(locale)),
-      )
-      .map((category) => category.id)
-    : undefined;
-  const recordsQuery = {
+  const searchCategoryIds = resolveSearchCategoryIds(categories, searchTerm, locale);
+  const { records, hasNextPage, summary, selectedRecord } = await queryRecordsPageWithSummary({
     householdId: user.householdId,
     ledgerId,
     actorMemberId,
@@ -242,26 +234,12 @@ export async function loadRecordsPage({ searchParams }: RecordsPageProps) {
     search: searchTerm,
     searchCategoryIds,
     amountFilter,
-  };
-  const recordsWindow = await listRecords({
-    ...recordsQuery,
-    limit: RECORDS_PAGE_SIZE + 1,
-    offset: (pageNumber - 1) * RECORDS_PAGE_SIZE,
+    pageSize: RECORDS_PAGE_SIZE,
+    pageNumber,
+    selectedRecordId,
   });
-  const hasNextPage = recordsWindow.length > RECORDS_PAGE_SIZE;
   const hasPreviousPage = pageNumber > 1;
-  const records = recordsWindow.slice(0, RECORDS_PAGE_SIZE);
   const recordGroups = groupRecordsByDate(records, Boolean(sort));
-  const selectedRecord = selectedRecordId
-    ? (
-      await listRecords({
-        ...recordsQuery,
-        recordId: selectedRecordId,
-        limit: 1,
-        offset: 0,
-      })
-    )[0] ?? null
-    : null;
 
   const categoryOptions = categories.map((category) => ({
     id: category.id,
@@ -285,5 +263,5 @@ export async function loadRecordsPage({ searchParams }: RecordsPageProps) {
   originalRangeParams.delete("page");
   const originalRangeHref = buildRecordsHref(originalRangeParams);
 
-  return { rangeOptions, selectedRange, locale, user: { householdId: user.householdId, memberId: user.memberId }, view, ledgerId, actorMemberId, queryRangeBounds, categoryOptions, householdMembers, drillDownFrom, drillDownTo, originalRangeHref, searchTerm, amountFilter, amountError, records, recordGroups, selectedRecordParams, hasPreviousPage, hasNextPage, pageNumber, previousPageHref, nextPageHref, selectedRecord, context, closeHref, returnTo, pageSize: RECORDS_PAGE_SIZE };
+  return { rangeOptions, selectedRange, locale, user: { householdId: user.householdId, memberId: user.memberId }, view, ledgerId, actorMemberId, queryRangeBounds, categoryOptions, householdMembers, drillDownFrom, drillDownTo, originalRangeHref, typeFilter, categoryIdFilter, searchTerm, amountFilter, amountError, summary, records, recordGroups, selectedRecordParams, hasPreviousPage, hasNextPage, pageNumber, previousPageHref, nextPageHref, selectedRecord, context, closeHref, returnTo, pageSize: RECORDS_PAGE_SIZE };
 }
