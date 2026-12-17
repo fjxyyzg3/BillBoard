@@ -10,6 +10,7 @@ import {
   submitRecordUpdate,
   type RecordEditorActionState,
 } from "@/app/(app)/records/actions";
+import { AmountExpressionOperators } from "@/components/amount-expression-operators";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { IosSelect } from "@/components/ios-select";
 import { CategoryPicker } from "@/components/category-picker";
@@ -93,6 +94,7 @@ export function TransactionEditorDrawer({
   const router = useRouter();
   const messages = getMessages(locale);
   const formId = useId();
+  const amountId = useId();
   const amountErrorId = useId();
   const amountRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(true);
@@ -265,13 +267,14 @@ export function TransactionEditorDrawer({
               ))}
             </div>
           </fieldset>
-          <label className="block space-y-2">
-            <span className="text-sm font-semibold text-[var(--bb-ink)]">{labels.common.amount}</span>
+          <div className="space-y-2">
+            <label className="block text-sm font-semibold text-[var(--bb-ink)]" htmlFor={amountId}>{labels.common.amount}</label>
             <input
               aria-describedby={amountError ? amountErrorId : undefined}
               aria-invalid={Boolean(amountError) || undefined}
               aria-label={labels.common.amount}
               className={`${styles.amountInput} ios-field w-full tabular-nums`}
+              id={amountId}
               inputMode="decimal"
               name="amount"
               onChange={(event) => { setAmountInput(event.target.value); setAmountError(undefined); }}
@@ -280,9 +283,19 @@ export function TransactionEditorDrawer({
               type="text"
               value={amountInput}
             />
+            <AmountExpressionOperators
+              disabled={readOnly || isBusy || !open}
+              inputRef={amountRef}
+              locale={locale}
+              onChange={(nextValue) => {
+                setAmountInput(nextValue);
+                setAmountError(undefined);
+              }}
+              value={amountInput}
+            />
             {amountError ? <span className="block text-sm text-[var(--bb-danger)]" id={amountErrorId} role="alert">{amountError}</span> : null}
             {amountPreviewFen !== null ? <span aria-live="polite" className="block text-sm tabular-nums text-[var(--bb-muted)]">= {formatFen(amountPreviewFen)}</span> : null}
-          </label>
+          </div>
           <CategoryPicker
             categories={categories}
             label={labels.common.category}

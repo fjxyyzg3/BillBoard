@@ -77,3 +77,63 @@ test("users can create an expense and confirm what was saved", async ({ page }) 
   await expect(updatedRecord).toBeVisible();
   await expect(updatedRecord).toContainText("-3.33");
 });
+
+test("users can compose and edit amount expressions with the quick operator bar while keeping decimal inputMode", async ({ page }) => {
+  const note = `E2E operator bar ${Date.now()}`;
+
+  await logIn(page);
+  await page.goto("/add");
+
+  const amountInput = page.getByLabel("金额", { exact: true });
+  await expect(amountInput).toHaveAttribute("inputmode", "decimal");
+
+  // Mid-string insertion preserves focus and places the operator at the caret.
+  await amountInput.click();
+  await amountInput.fill("1226");
+  await amountInput.evaluate((element: HTMLInputElement) => element.setSelectionRange(2, 2));
+  await page.getByRole("button", { name: "加号", exact: true }).click();
+  await expect(amountInput).toBeFocused();
+  await expect(amountInput).toHaveValue("12+26");
+  await expect(page.getByText("= 38.00")).toBeVisible();
+
+  // Chain operators via the bar as on a mobile decimal keypad.
+  await amountInput.fill("");
+  await page.getByRole("button", { name: "左括号", exact: true }).click();
+  await expect(amountInput).toBeFocused();
+  await page.keyboard.type("12");
+  await page.getByRole("button", { name: "加号", exact: true }).click();
+  await page.keyboard.type("8");
+  await page.getByRole("button", { name: "右括号", exact: true }).click();
+  await page.getByRole("button", { name: "乘号", exact: true }).click();
+  await page.keyboard.type("2");
+  await expect(amountInput).toHaveValue("(12+8)×2");
+  await expect(page.getByText("= 40.00")).toBeVisible();
+
+  await page.getByRole("button", { name: "添加备注", exact: true }).click();
+  await page.getByLabel("备注").fill(note);
+  await page.getByRole("button", { name: "保存记录" }).click();
+  await expect(page.getByText("记录已保存")).toBeVisible();
+  await expect(page.getByText("支出：40.00")).toBeVisible();
+
+  await page.getByRole("link", { name: "记录" }).click();
+  const createdRecord = page.getByRole("link").filter({ hasText: note });
+  await expect(createdRecord).toBeVisible();
+  await expect(createdRecord).toContainText("-40.00");
+
+  // In the editor drawer, tapping an operator before focusing appends to the existing amount.
+  await createdRecord.click();
+  const editorDrawer = page.getByRole("dialog", { name: "编辑记录", exact: true });
+  const editorAmount = editorDrawer.getByLabel("金额", { exact: true });
+  await expect(editorAmount).toHaveAttribute("inputmode", "decimal");
+  await expect(editorAmount).toHaveValue("40.00");
+  await editorDrawer.getByRole("button", { name: "减号", exact: true }).click();
+  await expect(editorAmount).toBeFocused();
+  await expect(editorAmount).toHaveValue("40.00-");
+  await page.keyboard.type("5.5");
+  await expect(editorDrawer.getByText("= 34.50")).toBeVisible();
+  await page.getByRole("button", { name: "保存修改" }).click();
+
+  const updatedRecord = page.getByRole("link").filter({ hasText: note });
+  await expect(updatedRecord).toBeVisible();
+  await expect(updatedRecord).toContainText("-34.50");
+});

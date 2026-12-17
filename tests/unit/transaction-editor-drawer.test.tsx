@@ -55,5 +55,15 @@ describe("TransactionEditorDrawer", () => {
     expect(markup).toContain('name="targetLedgerId"');
     expect(markup).toContain('value="travel"');
     expect(markup).not.toContain('value="archived"');
+    expect(markup).toContain('inputMode="decimal"');
+    expect(markup).toContain('role="group"');
+    expect(markup).toContain('aria-label="Expression operators"');
+    expect(markup).toContain('aria-label="Plus"');
+    expect(markup).toContain('aria-label="Minus"');
+    expect(markup).toContain('aria-label="Multiply"');
+    expect(markup).toContain('aria-label="Divide"');
+    expect(markup).toContain('aria-label="Open parenthesis"');
+    expect(markup).toContain('aria-label="Close parenthesis"');
+    expect(markup).not.toMatch(/<label[^>]*>(?:(?!<\/label>)[\s\S])*aria-label="Expression operators"/);
   });
 });

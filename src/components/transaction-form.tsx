@@ -16,6 +16,7 @@ import {
   submitTransaction,
   type CreateTransactionActionState,
 } from "@/app/(app)/add/actions";
+import { AmountExpressionOperators } from "@/components/amount-expression-operators";
 import {
   CategoryPicker,
   type TransactionCategory,
@@ -251,6 +252,7 @@ export function TransactionForm({
   const [isReady, setIsReady] = useState(false);
   const reduceMotion = useReducedMotion();
   const noteId = useId();
+  const amountId = useId();
   const amountErrorId = useId();
   const amountRef = useRef<HTMLInputElement>(null);
   const restoredRef = useRef(false);
@@ -597,10 +599,10 @@ export function TransactionForm({
           </div>
         </fieldset>
 
-        <label className="block space-y-2">
-          <span className="text-xs font-medium text-[var(--bb-muted)]">
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-[var(--bb-muted)]" htmlFor={amountId}>
             {labels.common.amount}
-          </span>
+          </label>
           <div className={`${styles.amountRow} flex min-w-0 gap-1 border-b`}>
             <span aria-hidden="true" className="text-[1.375rem] font-normal text-[var(--bb-ink)]">¥</span>
             <input
@@ -608,6 +610,7 @@ export function TransactionForm({
               aria-invalid={Boolean(amountError) || undefined}
               aria-label={labels.common.amount}
               className={`${styles.amountInput} w-full min-w-0 rounded-lg bg-transparent py-2 tabular-nums outline-offset-2 placeholder:text-[var(--bb-faint)]`}
+              id={amountId}
               inputMode="decimal"
               name="amount"
               onChange={(event) => updatePayloadField("amount", event.target.value)}
@@ -618,6 +621,13 @@ export function TransactionForm({
               value={payload.amount}
             />
           </div>
+          <AmountExpressionOperators
+            disabled={isFrozen}
+            inputRef={amountRef}
+            locale={locale}
+            onChange={(nextValue) => updatePayloadField("amount", nextValue)}
+            value={payload.amount}
+          />
           {amountError ? <span className="block text-sm text-[var(--bb-danger)]" id={amountErrorId} role="alert">{amountError}</span> : null}
           {amountPreviewFen !== null ? (
             <p aria-live="polite" className="text-sm text-[var(--bb-muted)]">
@@ -625,7 +635,7 @@ export function TransactionForm({
             </p>
           ) : null}
           <span className="block text-xs text-[var(--bb-muted)]">{ui.amountExpressionHint}</span>
-        </label>
+        </div>
 
         <CategoryPicker
           categories={categories}
