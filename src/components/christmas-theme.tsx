@@ -1,38 +1,58 @@
 "use client";
 
-import { Snowflake } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { CHRISTMAS_THEME, THEME_COOKIE } from "@/lib/theme";
-import styles from "./processing-preferences-form.module.css";
+import type { Messages } from "@/lib/i18n";
+import { isWinterTheme, parseTheme, THEME_COOKIE, THEMES, type Theme } from "@/lib/theme";
+import styles from "./theme-picker.module.css";
 
-const ChristmasContext = createContext<{ enabled: boolean; change: (enabled: boolean) => void }>({
-  enabled: false,
+const ThemeContext = createContext<{ theme: Theme; change: (theme: Theme) => void }>({
+  theme: "default",
   change: () => undefined,
 });
 
-export function ChristmasTheme({ children, initialEnabled }: { children: ReactNode; initialEnabled: boolean }) {
-  const [enabled, setEnabled] = useState(initialEnabled);
+export function useTheme() {
+  return useContext(ThemeContext).theme;
+}
 
-  function change(next: boolean) {
+export function ThemeProvider({ children, initialTheme }: { children: ReactNode; initialTheme: Theme }) {
+  const [theme, setTheme] = useState(initialTheme);
+  const winter = isWinterTheme(theme);
+
+  function change(next: Theme) {
+    const value = next === "default" ? "" : next;
     const secure = window.location.protocol === "https:" ? "; Secure" : "";
-    document.cookie = `${THEME_COOKIE}=${next ? CHRISTMAS_THEME : ""}; Path=/; Max-Age=${next ? 31536000 : 0}; SameSite=Lax${secure}`;
-    setEnabled(next);
+    document.cookie = `${THEME_COOKIE}=${value}; Path=/; Max-Age=${value ? 31536000 : 0}; SameSite=Lax${secure}`;
+    setTheme(next);
   }
 
   return (
-    <ChristmasContext.Provider value={{ enabled, change }}>
-      <div className={enabled ? "bb-christmas" : "contents"}>{children}</div>
-    </ChristmasContext.Provider>
+    <ThemeContext.Provider value={{ theme, change }}>
+      <div className={winter ? "bb-winter" : theme === "christmas" ? "bb-christmas" : "contents"} data-theme={winter ? theme : undefined}>
+        {children}
+      </div>
+    </ThemeContext.Provider>
   );
 }
 
-export function ChristmasSwitch({ label }: { label: string }) {
-  const { enabled, change } = useContext(ChristmasContext);
+export function ThemePicker({ labels }: { labels: Messages["ui"]["theme"] }) {
+  const { theme, change } = useContext(ThemeContext);
+
   return (
-    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[13px] text-[var(--bb-ink)]">
-      <Snowflake aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--bb-accent)]" strokeWidth={1.7} />
-      <span className="flex-1">{label}</span>
-      <input checked={enabled} className={styles.choice} onChange={(event) => change(event.currentTarget.checked)} role="switch" type="checkbox" />
+    <label className={`${styles.picker} relative flex items-center text-[var(--bb-ink)]`}>
+      <span aria-hidden="true" className={styles.swatch} data-palette={theme} />
+      <span className="pointer-events-none absolute left-8 top-1 text-xs text-[var(--bb-muted)]">{labels.label}</span>
+      <select
+        aria-label={labels.label}
+        className={`ios-select__native ${styles.select} min-h-11 rounded-lg pb-1 pl-8 pr-5 pt-5 text-base leading-5 md:text-sm`}
+        onChange={(event) => change(parseTheme(event.currentTarget.value))}
+        value={theme}
+      >
+        {THEMES.map((value) => (
+          <option data-palette={value} key={value} value={value}>{labels[value]}</option>
+        ))}
+      </select>
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-0 text-[var(--bb-muted)]" size={16} />
     </label>
   );
 }

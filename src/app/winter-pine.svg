@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 185 119" width="185" height="119">
+  <defs>
+    <linearGradient id="edge">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset=".47" stop-color="white"/>
+    </linearGradient>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="white" offset=".69"/>
+      <stop offset=".98" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="fade">
+      <rect width="185" height="119" fill="url(#edge)"/>
+    </mask>
+    <mask id="valley">
+      <rect width="185" height="119" fill="url(#mist)"/>
+    </mask>
+    <radialGradient id="aurora">
+      <stop offset=".36" stop-color="#a6f7c7" stop-opacity="0"/>
+      <stop offset=".85" stop-color="#b5f8c9" stop-opacity=".21"/>
+      <stop offset="1" stop-color="#a6f7c7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="haze">
+      <stop stop-color="#ffebac" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#fcedb0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="moon" cx=".35" cy=".24" r=".82">
+      <stop stop-color="#fbf2d6"/>
+      <stop offset=".66" stop-color="#f6eccb" stop-opacity=".59"/>
+      <stop offset="1" stop-color="#f7eac3" stop-opacity=".42"/>
+    </radialGradient>
+    <linearGradient id="slope" x2=".08" y2="1">
+      <stop stop-color="#90bd9e" stop-opacity=".67"/>
+      <stop offset="1" stop-color="#315f59" stop-opacity=".11"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#fff4be"/>
+      <stop offset=".29" stop-color="#ffd382" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#ffb44c" stop-opacity="0"/>
+    </radialGradient>
+    <path id="star" d="M0-5 1-1 4 0 1 1 0 5 -1 1 -4 0 -1-1Z"/>
+    <path id="fir" d="M0 0 1.5 11 4 18 2.5 18 7 29 4 27 9.5 37 6.5 36 12 47 9 46 14 58 10 56 15.5 69 8 68 10 73 1 72 1 77H-1V72L-10 73 -8 68 -15.5 69 -10 56 -14 58 -9 46 -12 47 -6.5 36 -9.5 37 -4 27 -7 29 -2.5 18 -4 18 -1.5 11Z"/>
+  </defs>
+  <g mask="url(#fade)" opacity=".85">
+    <ellipse rx="122" ry="82" transform="translate(72 -36) rotate(-29)" fill="url(#aurora)"/>
+    <circle cx="100.5" cy="43.5" r="30" fill="url(#haze)"/>
+    <circle cx="100.5" cy="43.5" r="12.5" fill="url(#moon)"/>
+    <g fill="#fbe1ad" opacity=".68">
+      <use href="#star" transform="translate(69 34) scale(.65)"/>
+      <use href="#star" transform="translate(46 62) scale(.55)"/>
+      <use href="#star" transform="translate(64 52) scale(.35)"/>
+      <use href="#star" transform="translate(137 20) scale(.94)"/>
+      <use href="#star" transform="translate(172 55) scale(.67)"/>
+    </g>
+    <g mask="url(#valley)" opacity=".65">
+      <g fill="#79ac8f" opacity=".3">
+        <use href="#fir" transform="translate(19 79) scale(.35)"/>
+        <use href="#fir" transform="translate(28 77) scale(.4)"/>
+        <use href="#fir" transform="translate(50 56) scale(.63)"/>
+        <use href="#fir" transform="translate(73 51) scale(.64)"/>
+        <use href="#fir" transform="translate(87 60) scale(.48)"/>
+        <use href="#fir" transform="translate(95 62) scale(.47)"/>
+        <use href="#fir" transform="translate(106 64) scale(.51)"/>
+        <use href="#fir" transform="translate(116 67) scale(.45)"/>
+        <use href="#fir" transform="translate(156 57) scale(.5)"/>
+        <use href="#fir" transform="translate(178 68) scale(.45)"/>
+      </g>
+      <path d="M34 119Q61 91 94 87T151 74Q166 72 185 76V119Z" fill="url(#slope)"/>
+      <g fill="#12372e" opacity=".81">
+        <use href="#fir" transform="translate(38 75) scale(.39)"/>
+        <use href="#fir" transform="translate(50 55) scale(.66)"/>
+        <use href="#fir" transform="translate(64 56) scale(.59)"/>
+        <use href="#fir" transform="translate(74 53) scale(.62)"/>
+        <use href="#fir" transform="translate(82 74) scale(.35)"/>
+        <use href="#fir" transform="translate(171 59) scale(.5)"/>
+      </g>
+      <path d="M0 113Q52 86 98 92T185 89V119H0Z" fill="url(#slope)"/>
+      <path d="M82 95V88L86 85H94L98 80L105.5 87V95Z" fill="#102f29"/>
+      <path d="M81 88 86 84H94L98 80 107 88 106 89 98 82 91 88.5Z" fill="#cfe4cf" opacity=".72"/>
+      <circle cx="98.5" cy="90.5" r="5" fill="url(#light)"/>
+      <circle cx="88" cy="91" r="4" fill="url(#light)"/>
+      <rect x="87" y="90" width="2" height="2" rx=".8" fill="#ffdf8e"/>
+      <rect x="97" y="89" width="3" height="3" rx="1" fill="#ffdf8e"/>
+      <path d="M38 119Q103 91 185 92V119Z" fill="url(#slope)"/>
+      <path d="M112 119Q149 99 185 95V119Z" fill="url(#slope)"/>
+      <g fill="#0e3028">
+        <use href="#fir" transform="translate(45 71) scale(.47 .53)"/>
+        <use href="#fir" transform="translate(69 62) scale(.6)"/>
+        <use href="#fir" transform="translate(145 26)"/>
+        <use href="#fir" transform="translate(125 46) scale(.9 .81)"/>
+        <use href="#fir" transform="translate(160 48) scale(1.08 .87)"/>
+        <use href="#fir" transform="translate(182 82) scale(.34)"/>
+      </g>
+    </g>
+    <use href="#star" fill="#fbe1ad" transform="translate(108 70) scale(.42)"/>
+  </g>
+</svg>

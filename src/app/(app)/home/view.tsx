@@ -73,7 +73,7 @@ export function HomeView({ data }: { data: Awaited<ReturnType<typeof loadHomePag
       </Reveal>
 
       <Reveal delay={0.05}>
-        <div className="ios-panel relative grid grid-cols-2 overflow-hidden" data-testid="summary-grid">
+        <div className="bb-summary-grid ios-panel relative grid grid-cols-2 overflow-hidden" data-testid="summary-grid">
           <SummaryCard
             featured
             href={buildRecordsHref(sharedParams, { type: "expense" })}

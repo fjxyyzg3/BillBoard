@@ -822,7 +822,14 @@ export const messages = {
     },
     ui: {
       moreOptions: "更多选项",
-      christmasSnow: "圣诞雪景",
+      theme: {
+        label: "皮肤",
+        default: "默认",
+        christmas: "圣诞雪景",
+        pine: "松夜微光",
+        holly: "冬青暖白",
+        frost: "雾蓝初雪",
+      },
       hideAmounts: "隐藏金额",
       showAmounts: "显示金额",
       skipToContent: "跳到主要内容",
@@ -2421,7 +2428,14 @@ export const messages = {
     },
     ui: {
       moreOptions: "More options",
-      christmasSnow: "Christmas snow",
+      theme: {
+        label: "Theme",
+        default: "Default",
+        christmas: "Christmas snow",
+        pine: "Pine glow",
+        holly: "Warm holly",
+        frost: "Misty frost",
+      },
       hideAmounts: "Hide amounts",
       showAmounts: "Show amounts",
       skipToContent: "Skip to main content",

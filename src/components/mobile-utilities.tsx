@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { AndroidUpdateButton, useAndroidUpdate } from "@/components/android-update-controls";
 import { AmountVisibilityToggle } from "@/components/amount-visibility-provider";
-import { ChristmasSwitch } from "@/components/christmas-theme";
+import { ThemePicker } from "@/components/christmas-theme";
 import { DesktopUpdateButton, useDesktopUpdate } from "@/components/desktop-update-controls";
 import { IosUpdateButton } from "@/components/ios-update-controls";
 import { LanguageToggle } from "@/components/language-toggle";
@@ -82,7 +82,7 @@ export function MobileUtilities({ locale, versionLabel }: { locale: Locale; vers
               <span className="text-sm text-[var(--bb-muted)]">{messages.language.switchLanguage}</span>
               <LanguageToggle labels={messages.language} locale={locale} />
             </div>
-            <ChristmasSwitch label={messages.ui.christmasSnow} />
+            <ThemePicker labels={messages.ui.theme} />
             <Link className="flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm text-[var(--bb-ink)] hover:bg-[var(--bb-warm-surface)]" href={buildHref("/ledgers")}><BookOpen aria-hidden="true" className="h-4 w-4 text-[var(--bb-muted)]" strokeWidth={1.6} />{messages.ledgers.manage}</Link>
             <Link className="flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm text-[var(--bb-ink)] hover:bg-[var(--bb-warm-surface)]" href="/account"><UserRound aria-hidden="true" className="h-4 w-4 text-[var(--bb-muted)]" strokeWidth={1.6} />{messages.nav.account}</Link>
             <Link className="flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm text-[var(--bb-ink)] hover:bg-[var(--bb-warm-surface)]" href="/help"><CircleHelp aria-hidden="true" className="h-4 w-4 text-[var(--bb-muted)]" strokeWidth={1.6} />{messages.nav.help}</Link>

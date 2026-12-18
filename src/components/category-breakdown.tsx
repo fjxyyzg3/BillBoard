@@ -191,7 +191,7 @@ export function CategoryBreakdown({
                 cy="70"
                 fill="none"
                 r="52"
-                stroke="#eee9e3"
+                stroke="var(--bb-chart-track, #eee9e3)"
                 strokeWidth="22"
               />
               {chartArcs.map((arc) => (
@@ -208,7 +208,7 @@ export function CategoryBreakdown({
                   transform="rotate(-90 70 70)"
                 />
               ))}
-              <circle cx="70" cy="70" fill="#ffffff" r="35" />
+              <circle cx="70" cy="70" fill="var(--bb-surface)" r="35" />
             </svg>
             <ul className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 text-xs leading-5 text-[var(--bb-muted)]">
               {chartSegments.map((segment) => (

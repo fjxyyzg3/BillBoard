@@ -5,7 +5,7 @@ import Link from "next/link";
 import { VoiceEntryLink } from "@/components/voice-entry-link";
 import { AndroidUpdateButton } from "@/components/android-update-controls";
 import { AmountVisibilityToggle } from "@/components/amount-visibility-provider";
-import { ChristmasSwitch } from "@/components/christmas-theme";
+import { ThemePicker } from "@/components/christmas-theme";
 import { DesktopUpdateButton } from "@/components/desktop-update-controls";
 import { IosUpdateButton } from "@/components/ios-update-controls";
 import { usePathname } from "next/navigation";
@@ -65,7 +65,7 @@ export function DesktopNav({ labels, locale, versionLabel }: DesktopNavProps) {
               key={item.href}
               aria-busy={isPending || undefined}
               aria-current={isActive ? "page" : undefined}
-              className={`bb-tap flex items-center gap-[min(0.75rem,12px)] rounded-xl px-[min(1rem,16px)] py-3 text-sm font-medium ${
+              className={`bb-tap ${item.href === "/add" ? "bb-entry-link" : ""} flex items-center gap-[min(0.75rem,12px)] rounded-xl px-[min(1rem,16px)] py-3 text-sm font-medium ${
                 isActive || isPending
                   ? "bg-[var(--bb-accent-soft)] text-[var(--bb-accent-strong)]"
                   : "text-[var(--bb-muted)] hover:bg-[var(--bb-warm-surface)] hover:text-[var(--bb-ink)]"
@@ -103,7 +103,7 @@ export function DesktopNav({ labels, locale, versionLabel }: DesktopNavProps) {
         ))}
       </nav>
       <div className="space-y-1 px-[min(1.75rem,28px)] pb-6">
-        <ChristmasSwitch label={messages.ui.christmasSnow} />
+        <ThemePicker labels={messages.ui.theme} />
         <Link aria-current={pathname.startsWith("/account") ? "page" : undefined} className="flex min-h-11 items-center gap-3 text-sm text-[var(--bb-muted)] hover:text-[var(--bb-ink)]" href="/account"><UserRound aria-hidden="true" className="h-4 w-4" strokeWidth={1.6} />{labels.nav.account}</Link>
         <Link className="flex min-h-11 items-center gap-3 text-sm text-[var(--bb-muted)] hover:text-[var(--bb-ink)]" href="/help"><CircleHelp aria-hidden="true" className="h-4 w-4" strokeWidth={1.6} />{labels.nav.help}</Link>
         <AndroidUpdateButton />

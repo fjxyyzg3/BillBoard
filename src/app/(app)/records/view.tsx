@@ -278,7 +278,7 @@ export function RecordsView({ data }: { data: Awaited<ReturnType<typeof loadReco
             ) : null}
             {nextPageHref ? (
               <Link
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--bb-accent-soft)] px-4 text-sm font-semibold text-[var(--bb-accent-strong)] transition hover:bg-[color-mix(in_srgb,var(--bb-accent)_25%,white)] active:scale-[0.97] motion-reduce:active:scale-100"
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-[var(--bb-accent-soft)] px-4 text-sm font-semibold text-[var(--bb-accent-strong)] transition hover:bg-[color-mix(in_srgb,var(--bb-accent)_25%,var(--bb-surface))] active:scale-[0.97] motion-reduce:active:scale-100"
                 href={nextPageHref}
                 prefetch={false}
               >

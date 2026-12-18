@@ -26,7 +26,7 @@
 
 .inputModes {
   border: 1px solid color-mix(in srgb, var(--bb-warm-line) 65%, transparent);
-  background: color-mix(in srgb, var(--bb-warm-surface) 70%, white);
+  background: color-mix(in srgb, var(--bb-warm-surface) 70%, var(--bb-surface));
 }
 
 .amountRow {
@@ -57,11 +57,11 @@
 
 .categoryTile:not(:has(input:checked)) {
   border-color: color-mix(in srgb, var(--bb-warm-line) 70%, transparent);
-  background: color-mix(in srgb, var(--bb-warm-surface) 25%, white);
+  background: color-mix(in srgb, var(--bb-warm-surface) 25%, var(--bb-surface));
 }
 
 .categoryTile:has(input:checked) {
-  border-color: color-mix(in srgb, var(--bb-accent) 45%, white);
+  border-color: color-mix(in srgb, var(--bb-accent) 45%, var(--bb-surface));
   background: var(--bb-accent-soft);
   font-weight: 500;
 }
@@ -70,7 +70,7 @@
   max-width: 46rem;
   margin-inline: auto;
   border-color: color-mix(in srgb, var(--bb-warm-line) 65%, transparent);
-  background: rgba(255, 255, 255, 0.94);
+  background: color-mix(in srgb, var(--bb-surface) 94%, transparent);
   backdrop-filter: blur(18px) saturate(125%);
 }
 
@@ -169,7 +169,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.25rem;
   border-radius: 0.875rem;
-  background: color-mix(in srgb, var(--bb-warm-surface) 75%, white);
+  background: color-mix(in srgb, var(--bb-warm-surface) 75%, var(--bb-surface));
   padding: 0.1875rem;
 }
 
@@ -220,7 +220,7 @@
 }
 
 .sourceOption:has(:checked) {
-  border-color: color-mix(in srgb, var(--bb-accent) 45%, white);
+  border-color: color-mix(in srgb, var(--bb-accent) 45%, var(--bb-surface));
   background: var(--bb-accent-soft);
   color: var(--bb-accent-ink);
 }
@@ -238,7 +238,7 @@
 
 .mappingCard {
   border-color: color-mix(in srgb, var(--bb-warm-line) 65%, transparent);
-  background: color-mix(in srgb, var(--bb-warm-surface) 35%, white);
+  background: color-mix(in srgb, var(--bb-warm-surface) 35%, var(--bb-surface));
 }
 
 .reviewCard {

@@ -55,9 +55,9 @@ type CategoryIconBadgeProps = {
 
 function categoryIconStyle(color: CategoryVisualColor): CSSProperties {
   return {
-    backgroundColor: color.background,
-    color: color.foreground,
-  };
+    "--category-background-color": color.background,
+    "--category-color": color.foreground,
+  } as CSSProperties;
 }
 
 export function CategoryIconBadge({
@@ -72,7 +72,7 @@ export function CategoryIconBadge({
     <span
       aria-hidden="true"
       className={[
-        "inline-flex shrink-0 items-center justify-center rounded-full",
+        "bb-category-icon inline-flex shrink-0 items-center justify-center rounded-full",
         className ?? "h-9 w-9",
       ].join(" ")}
       style={categoryIconStyle(getCategoryVisualColor(categoryName))}

@@ -51,7 +51,7 @@ export function BottomNav({ labels, navigationLabel }: BottomNavProps) {
               <EntryLink
                 aria-busy={isPending || undefined}
                 aria-current={isActive ? "page" : undefined}
-                className={`bb-tap relative flex h-full min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-2 text-[0.6875rem] font-normal ${
+                className={`${item.href === "/add" ? "bb-entry-link " : ""}bb-tap relative flex h-full min-h-11 flex-col items-center justify-center gap-0.5 rounded-full px-2 text-[0.6875rem] font-normal ${
                   index === selectedIndex
                     ? "text-[var(--bb-accent-strong)]"
                     : "text-[var(--bb-muted)] hover:bg-[var(--bb-warm-surface)] hover:text-[var(--bb-ink)]"

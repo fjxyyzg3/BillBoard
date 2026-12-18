@@ -45,7 +45,7 @@ export function TrendChartViews({ contextKey, labels, locale, monthlyPoints, poi
   const numberFormat = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
-    <section className="ios-panel min-w-0 p-4" data-testid="trend-card">
+    <section className="bb-trend-card ios-panel min-w-0 p-4" data-testid="trend-card">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <h2 className="text-[15px] font-medium text-[var(--bb-ink)]">{labels.title}</h2>
         <div aria-label={labels.viewLabel} className="bb-segmented bb-segmented--three bb-segmented--neutral grid w-full min-w-0 grid-cols-3 gap-1 rounded-xl bg-[var(--bb-warm-surface)] p-1 sm:w-auto" role="group">

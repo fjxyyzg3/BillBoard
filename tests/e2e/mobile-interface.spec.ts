@@ -16,9 +16,9 @@ test("Christmas snow keeps drafts, follows motion preferences and can be turned 
   const amount = page.getByLabel("金额", { exact: true });
   await amount.fill("24.50");
   await page.getByRole("button", { name: "更多选项" }).click();
-  const snow = page.getByRole("switch", { name: "圣诞雪景" });
-  await expect(snow).not.toBeChecked();
-  await snow.check();
+  const theme = page.getByRole("combobox", { name: "皮肤", exact: true });
+  await expect(theme).toHaveValue("default");
+  await theme.selectOption({ label: "圣诞雪景" });
   await page.keyboard.press("Escape");
   await expect(page.getByRole("group", { name: "更多选项" })).toBeHidden();
   await expect(amount).toHaveValue("24.50");
@@ -38,7 +38,7 @@ test("Christmas snow keeps drafts, follows motion preferences and can be turned 
 
   await page.setViewportSize({ width: 320, height: 740 });
   await page.getByRole("button", { name: "更多选项" }).click();
-  await expect(snow).toBeChecked();
+  await expect(theme).toHaveValue("christmas");
   await page.getByRole("button", { name: "切换语言" }).click();
   await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -47,18 +47,60 @@ test("Christmas snow keeps drafts, follows motion preferences and can be turned 
   await page.screenshot({ caret: "initial", path: testInfo.outputPath("christmas-narrow.png") });
 
   await page.setViewportSize({ width: 1280, height: 840 });
-  const desktopSnow = page.getByRole("switch", { name: "Christmas snow" });
-  await expect(desktopSnow).toBeChecked();
+  const desktopTheme = page.getByRole("combobox", { name: "Theme", exact: true });
+  await expect(desktopTheme).toHaveValue("christmas");
+  await expect(desktopTheme.locator("option:checked")).toHaveText("Christmas snow");
   await page.screenshot({ caret: "initial", path: testInfo.outputPath("christmas-desktop.png") });
   await page.getByTestId("summary-grid").getByRole("link", { name: /transactions? in view/ }).click();
   await expect(page).toHaveURL(/\/records/);
   await page.goBack();
   await expect(spending).toHaveCSS("background-image", /gradient/);
-  await desktopSnow.uncheck();
+  await desktopTheme.selectOption({ label: "Default" });
   await expect(spending).toHaveCSS("background-image", "none");
   await page.reload();
-  await expect(desktopSnow).not.toBeChecked();
+  await expect(desktopTheme).toHaveValue("default");
   await expect(spending).toHaveCSS("background-image", "none");
+});
+
+test("winter themes have distinct mobile scenes and keep the selected theme and entry draft on desktop", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await logIn(page);
+  const theme = page.getByRole("combobox", { name: "皮肤", exact: true });
+  const winter = page.locator(".bb-winter");
+  const spending = page.getByTestId("summary-card").first();
+  const snowAnimation = () => spending.evaluate((card) => getComputedStyle(card, "::after").animationName);
+  const scenes = new Set<string>();
+  for (const [value, label] of [["pine", "松夜微光"], ["holly", "冬青暖白"], ["frost", "雾蓝初雪"]]) {
+    await page.getByRole("button", { name: "更多选项" }).click();
+    await theme.selectOption({ label });
+    await expect(theme).toHaveValue(value);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("group", { name: "更多选项" })).toBeHidden();
+    await expect(winter).toHaveAttribute("data-theme", value);
+    await expect.poll(snowAnimation).not.toBe("none");
+    const scene = await spending.evaluate((card) => getComputedStyle(card, "::before").backgroundImage);
+    expect(scene).not.toBe("none");
+    scenes.add(scene);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.screenshot({ path: testInfo.outputPath(`winter-${value}-mobile.png`) });
+  }
+  expect(scenes.size).toBe(3);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(snowAnimation).toBe("none");
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await page.goto("/add");
+  await expect(theme).toHaveValue("frost");
+  await expect(winter).toHaveAttribute("data-theme", "frost");
+  const amount = page.getByLabel("金额", { exact: true });
+  await amount.fill("18.25");
+  await theme.selectOption("pine");
+  await expect(winter).toHaveAttribute("data-theme", "pine");
+  await expect(amount).toHaveValue("18.25");
+  await theme.selectOption({ label: "默认" });
+  await expect(winter).toHaveCount(0);
+  await expect(amount).toHaveValue("18.25");
 });
 
 test("entry and search accept drafts only after client initialization", async ({ page }) => {
@@ -147,6 +189,19 @@ test("mobile summary and entry remain readable at narrow widths in both language
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: testInfo.outputPath(`home-${width}.png`), fullPage: true });
   }
+
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole("button", { name: "更多选项", exact: true }).click();
+  await page.getByRole("combobox", { name: "皮肤", exact: true }).selectOption("pine");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".bb-winter-marker")).toBeVisible();
+  expect(await page.locator(".bb-summary-value").evaluateAll((values) =>
+    values.every((value) => value.scrollWidth <= value.clientWidth))).toBe(true);
+  await page.getByTestId("mobile-amount-visibility-toggle").click();
+  await expect(page.locator(".bb-winter-marker")).toHaveCount(0);
+  await expect(page.getByTestId("summary-grid").locator(".ios-amount").first()).not.toContainText(/\d/);
+  await page.getByTestId("mobile-amount-visibility-toggle").click();
+  await expect(page.locator(".bb-winter-marker")).toBeVisible();
 
   await page.getByRole("button", { name: "更多选项", exact: true }).click();
   await page.getByRole("button", { name: "切换语言", exact: true }).click();

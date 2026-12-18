@@ -41,7 +41,8 @@
 }
 
 :root,
-.bb-christmas {
+.bb-christmas,
+.bb-winter {
   /* Compatibility aliases for existing controls. */
   --ios-bg: var(--bb-bg);
   --ios-text: var(--bb-ink);
@@ -82,6 +83,11 @@ textarea {
 /* The datetime wrapper owns the focus indicator, overriding the global fallback. */
 .ios-datetime__native:focus {
   outline: none;
+}
+
+.bb-category-icon {
+  background-color: var(--category-background-color);
+  color: var(--category-color);
 }
 
 @layer components {

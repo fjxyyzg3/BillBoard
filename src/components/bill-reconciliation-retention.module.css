@@ -16,7 +16,7 @@
 .reason { margin: .65rem 0 0 2.35rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .7rem; line-height: 1.8; color: var(--bb-muted); }
 .records { min-width: 0; padding: 0 .45rem; margin: 0; border: 0; }
 .record { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; align-items: start; gap: .5rem; min-height: 6.1rem; padding: .85rem .6rem; border-top: 1px solid var(--bb-warm-line); cursor: pointer; }
-.recordKept { background: #fff8f4; border-radius: .5rem; border-top-color: transparent; }
+.recordKept { background: var(--bb-kept-surface, #fff8f4); border-radius: .5rem; border-top-color: transparent; }
 .recordKept + .record { border-top-color: transparent; }
 .record:focus-within { outline: 2px solid var(--bb-primary); outline-offset: -2px; border-radius: .5rem; }
 .recordReadonly { cursor: default; }
@@ -40,7 +40,7 @@
 .summaryCounts dd { font-size: 1.7rem; font-variant-numeric: tabular-nums; line-height: 1.4; margin-top: .3rem; }
 .deletedCount { color: var(--bb-accent-ink); }
 .applyNote { margin: .85rem 0; color: var(--bb-muted); font-size: .7rem; line-height: 1.8; }
-.apply { display: block; min-height: 2.85rem; width: 100%; border-radius: .65rem; background: var(--bb-primary); padding: .65rem 1rem; color: white; font-size: .85rem; font-weight: 550; }
+.apply { display: block; min-height: 2.85rem; width: 100%; border-radius: .65rem; background: var(--bb-primary); padding: .65rem 1rem; color: var(--bb-on-primary, white); font-size: .85rem; font-weight: 550; }
 .apply:disabled { cursor: not-allowed; opacity: .5; }
 .summaryMessage { margin: .75rem 0; font-size: .75rem; line-height: 1.8; overflow-wrap: anywhere; }
 .previewGrid { display: grid; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .5rem .75rem; }
