@@ -38,7 +38,10 @@
   --bb-dur-fast: 120ms;
   --bb-dur: 200ms;
   --bb-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
 
+:root,
+.bb-christmas {
   /* Compatibility aliases for existing controls. */
   --ios-bg: var(--bb-bg);
   --ios-text: var(--bb-ink);

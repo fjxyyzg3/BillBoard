@@ -8,6 +8,59 @@ async function logIn(page: Page) {
   await expect(page).toHaveURL(/\/home$/);
 }
 
+test("Christmas snow keeps drafts, follows motion preferences and can be turned off on desktop", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await logIn(page);
+  await page.goto("/add");
+  const amount = page.getByLabel("金额", { exact: true });
+  await amount.fill("24.50");
+  await page.getByRole("button", { name: "更多选项" }).click();
+  const snow = page.getByRole("switch", { name: "圣诞雪景" });
+  await expect(snow).not.toBeChecked();
+  await snow.check();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("group", { name: "更多选项" })).toBeHidden();
+  await expect(amount).toHaveValue("24.50");
+  await page.screenshot({ caret: "initial", path: testInfo.outputPath("christmas-add.png") });
+
+  await page.goto("/home");
+  const spending = page.getByTestId("summary-card").first();
+  await expect(spending).toHaveCSS("background-image", /gradient/);
+  const snowAnimations = () => spending.evaluate((card) => card.getAnimations({ subtree: true })
+    .filter((animation) => animation instanceof CSSAnimation && animation.animationName === "bb-snow").length);
+  await expect.poll(snowAnimations).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(snowAnimations).toBe(0);
+  await page.reload();
+  await expect(spending).toHaveCSS("background-image", /gradient/);
+  await page.screenshot({ caret: "initial", path: testInfo.outputPath("christmas-mobile.png") });
+
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole("button", { name: "更多选项" }).click();
+  await expect(snow).toBeChecked();
+  await page.getByRole("button", { name: "切换语言" }).click();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("group", { name: "More options" })).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.screenshot({ caret: "initial", path: testInfo.outputPath("christmas-narrow.png") });
+
+  await page.setViewportSize({ width: 1280, height: 840 });
+  const desktopSnow = page.getByRole("switch", { name: "Christmas snow" });
+  await expect(desktopSnow).toBeChecked();
+  await page.screenshot({ caret: "initial", path: testInfo.outputPath("christmas-desktop.png") });
+  await page.getByTestId("summary-grid").getByRole("link", { name: /transactions? in view/ }).click();
+  await expect(page).toHaveURL(/\/records/);
+  await page.goBack();
+  await expect(spending).toHaveCSS("background-image", /gradient/);
+  await desktopSnow.uncheck();
+  await expect(spending).toHaveCSS("background-image", "none");
+  await page.reload();
+  await expect(desktopSnow).not.toBeChecked();
+  await expect(spending).toHaveCSS("background-image", "none");
+});
+
 test("entry and search accept drafts only after client initialization", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await logIn(page);

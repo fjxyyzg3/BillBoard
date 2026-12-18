@@ -98,7 +98,7 @@ export function HomeView({ data }: { data: Awaited<ReturnType<typeof loadHomePag
             value={formatSignedFen(report.summary.netFen)}
             viewLabel={messages.common.view}
           />
-          <Link className="bb-tap absolute right-4 top-4 inline-flex min-h-11 max-w-[45%] items-center text-right text-xs text-[var(--bb-muted)] hover:text-[var(--bb-primary)]" href={recordsHref}>
+          <Link className="bb-summary-count bb-tap absolute right-4 top-4 inline-flex min-h-11 max-w-[45%] items-center text-right text-xs text-[var(--bb-muted)] hover:text-[var(--bb-primary)]" href={recordsHref}>
             {messages.home.transactionCount(
               formatLocaleNumber(report.summary.transactionCount, locale),
               report.summary.transactionCount,

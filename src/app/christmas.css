@@ -1,0 +1,161 @@
+.bb-christmas {
+  --bb-bg: #f0f6f7;
+  --bb-ink: #133d3a;
+  --bb-muted: #4d676b;
+  --bb-faint: #4d676b;
+  --bb-primary: #bd3246;
+  --bb-primary-hover: #a5243a;
+  --bb-accent: #b32840;
+  --bb-accent-strong: #a31f38;
+  --bb-accent-ink: #992137;
+  --bb-accent-soft: #ffebed;
+  --bb-coral: #df495a;
+  --bb-income: #087348;
+  --bb-income-soft: #ddf5e9;
+  --bb-income-ink: #065635;
+  --bb-danger: #b21c2b;
+  --bb-warm-surface: #edf5f4;
+  --bb-warm-line: #d8e7e6;
+  --bb-line-strong: #bbcfce;
+  --bb-skeleton: #d8e7e6;
+  --bb-shadow-sm: 0 3px 12px rgb(15 73 78 / 5%);
+  --bb-shadow-lg: 0 18px 60px rgb(15 63 70 / 16%);
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  background: linear-gradient(#c6e3e7, var(--bb-bg) 25rem);
+  color: var(--bb-ink);
+}
+
+.bb-christmas .bb-sidebar {
+  background: #f8fcfb;
+}
+
+.bb-christmas .bb-sidebar nav [aria-current="page"],
+.bb-christmas .bb-bottom-nav-selection {
+  background: #10554a;
+  color: white;
+}
+
+.bb-christmas .bb-floating-nav {
+  --bb-accent-strong: white;
+  border-color: var(--bb-line-strong);
+  box-shadow: 0 6px 24px rgb(14 65 70 / 14%);
+}
+
+.bb-christmas .ios-select--scope::after {
+  content: "";
+  position: absolute;
+  width: 2.25rem;
+  height: 1.5rem;
+  top: -0.625rem;
+  right: 0.0625rem;
+  background: url("./holly.svg") center / contain no-repeat;
+  pointer-events: none;
+}
+
+.bb-christmas .bb-summary-featured {
+  --bb-ink: white;
+  --bb-muted: #e1f4ef;
+  container-type: inline-size;
+  min-height: 8.5rem;
+  padding-bottom: 3.25rem;
+  overflow: hidden;
+  border: none;
+  background: linear-gradient(110deg, #083f3d, #125256 65%, #22616d);
+}
+
+.bb-christmas .bb-summary-featured::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("./christmas-village.svg") right bottom / auto clamp(5.25rem, 32cqw, 95%) no-repeat;
+  pointer-events: none;
+}
+
+.bb-christmas .bb-summary-featured[data-long-amount]::before {
+  background-size: auto clamp(4rem, 21cqw, 95%);
+}
+
+.bb-christmas .bb-summary-count {
+  grid-area: 1 / 1 / 2 / 3;
+  inset: auto auto 0.5rem 1rem;
+  max-width: 36%;
+  text-align: left;
+  text-wrap: balance;
+  color: #e1f4ef;
+}
+
+.bb-christmas .bb-summary-count:hover {
+  color: white;
+  text-decoration: underline;
+}
+
+.bb-christmas :is(.bb-summary-featured, .bb-summary-count):focus-visible {
+  outline: 2px solid #ffdb81;
+  outline-offset: -4px;
+}
+
+/* The snow tile repeats every 120px, so a full fall loops without a jump. */
+.bb-christmas::before,
+.bb-christmas .bb-summary-featured::after {
+  content: "";
+  position: absolute;
+  inset: -120px 0 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 7% 23%, #fffc 1px, transparent 1.6px),
+    radial-gradient(circle at 28% 70%, #fffa 1.5px, transparent 2px),
+    radial-gradient(circle at 50% 12%, #fff9 0.8px, transparent 1.4px),
+    radial-gradient(circle at 64% 92%, #fffc 1.1px, transparent 1.7px),
+    radial-gradient(circle at 79% 41%, #fffc 1px, transparent 1.7px),
+    radial-gradient(circle at 92% 78%, #fffa 0.8px, transparent 1.5px),
+    radial-gradient(circle at 42% 39%, #fff8 0.7px, transparent 1.4px);
+  background-size: 168px 120px;
+}
+
+.bb-christmas::before {
+  z-index: -1;
+  bottom: auto;
+  right: 6px;
+  height: min(100%, 24rem);
+}
+
+.bb-christmas .bb-summary-featured::after {
+  mask-image: linear-gradient(to right, transparent 45%, black 85%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bb-christmas::before {
+    animation: bb-snow 9s linear infinite;
+  }
+
+  .bb-christmas .bb-summary-featured::after {
+    animation: bb-snow 6s linear infinite;
+  }
+}
+
+@keyframes bb-snow {
+  50% { transform: translate(6px, 60px); }
+  to { transform: translateY(120px); }
+}
+
+@media (min-width: 40rem) {
+  .bb-christmas .bb-summary-featured {
+    min-height: 9.5rem;
+    padding: 1.5rem 1.5rem 3.25rem;
+  }
+
+  .bb-christmas .bb-summary-count {
+    left: 1.5rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .bb-christmas {
+    --bb-muted: #2d4648;
+    --bb-faint: #2d4648;
+    --bb-warm-line: #9db1b0;
+    --bb-line-strong: #728989;
+  }
+}

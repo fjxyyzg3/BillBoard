@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 160" width="620" height="160">
+  <defs>
+    <radialGradient id="haze">
+      <stop stop-color="#93d8cf" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#81c6c3" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ffd36f" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#ffdf75" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="snow" x2="0" y2="1">
+      <stop stop-color="#d6eff5"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+    <path id="star" d="M0-6Q.5-.5 4 0Q.5.5 0 6Q-.5.5-4 0Q-.5-.5 0-6" fill="#ffe1a4"/>
+    <path id="fir" d="M0 0L-9 22L-5 20L-14 36L-8 34L-18 52Q-5 56 0 55Q11 55 18 52L8 34L14 36L5 20L9 22Z"/>
+    <g id="pine">
+      <use href="#fir" fill="#0c4948"/>
+      <path fill="#afdcde" d="M0 0L-9 22L-3 19L0 21L3 17L9 22ZM-6 22L-14 36L-7 33L-2 35L4 30L12 33L4 25L-4 28ZM-9 36L-18 52L-8 47L-6 50L3 43L10 46L15 47L8 37L-3 42Z"/>
+      <path fill="#fff" d="M0 0L-6 15L0 12L4 13ZM-6 22L-11 31L-6 28L-3 30L4 25L-4 27ZM-9 36L-14 45L-6 41L-6 44L3 39L-3 40Z"/>
+    </g>
+    <g id="window">
+      <rect width="15" height="18" rx="1" fill="#ffda7b" stroke="#843c32" stroke-width="2"/>
+      <path d="M7 0V18M0 8H15" stroke="#b65b3e" stroke-width="1.8"/>
+      <path d="M-2 18H17" stroke="#f8ffff" stroke-linecap="round" stroke-width="3"/>
+    </g>
+    <g id="bauble">
+      <circle r="4" fill="#ec3f42"/>
+      <circle cx="-1" cy="-1" r="1.3" fill="#ffa687"/>
+    </g>
+  </defs>
+
+  <!-- Moonlight and the distant treeline -->
+  <ellipse cx="464" cy="128" rx="265" ry="112" fill="url(#haze)"/>
+  <path d="M384 30a14 14 0 1 0 18 17a17 17 0 1 1-18-17" fill="#ffedba"/>
+  <use href="#star" x="337" y="65"/><use href="#star" x="439" y="33"/>
+  <use href="#star" x="472" y="44"/><use href="#star" x="594" y="56"/>
+  <g fill="#76b2b5" opacity=".65">
+    <path d="M258 160C321 155 325 89 405 90S533 107 620 77V160Z"/>
+    <use href="#fir" transform="translate(325 104) scale(.6)"/>
+    <use href="#fir" transform="translate(346 73) scale(.7)"/>
+    <use href="#fir" transform="translate(371 61) scale(.8)"/>
+    <use href="#fir" transform="translate(491 63)"/>
+    <use href="#fir" transform="translate(506 78) scale(.8)"/>
+    <use href="#fir" transform="translate(611 37)"/>
+  </g>
+  <path fill="#43888c" d="M247 160C325 151 348 92 462 112Q561 110 620 86V160Z"/>
+  <g fill="#256364">
+    <use href="#fir" x="349" y="89"/>
+    <use href="#fir" transform="translate(389 51) scale(1.4)"/>
+    <use href="#fir" x="478" y="79"/><use href="#fir" x="497" y="68"/>
+    <use href="#fir" x="600" y="61"/>
+  </g>
+  <path fill="#acd7e0" d="M180 160C275 158 321 125 356 122S544 94 620 109V160Z"/>
+  <use href="#pine" transform="translate(304 115) scale(.55)"/>
+  <use href="#pine" transform="translate(340 88) scale(.9)"/>
+  <use href="#pine" transform="translate(373 69) scale(1.25)"/>
+  <use href="#pine" transform="translate(607 55) scale(1.5)"/>
+
+  <!-- A lit cottage with a snow-covered roof -->
+  <path d="M420 79C420 63 397 74 401 57S430 54 427 38" fill="none" stroke="#d1f3f1" stroke-opacity=".4" stroke-linecap="round" stroke-width="5"/>
+  <path fill="#973831" d="M391 99H476V136H391Z"/>
+  <path fill="#cf4837" d="M429 102L455 71L481 101V139H429Z"/>
+  <path fill="#7e3332" d="M383 103L407 69H455L431 103ZM412 63H424V91H412Z"/>
+  <path fill="#e4f7fa" d="M380 100Q381 95 403 68Q405 65 414 65H456L429 101L408 100Q404 105 398 100Z"/>
+  <path d="M410 62H425M385 99H428L455 67L484 101" fill="none" stroke="#fff" stroke-linejoin="round" stroke-linecap="round" stroke-width="6"/>
+  <circle cx="455" cy="91" r="5" fill="#ffdf84" stroke="#923628" stroke-width="2"/>
+  <use href="#window" x="400" y="109"/><use href="#window" x="458" y="109"/>
+  <path d="M435 138V110Q443 101 451 110V138" fill="#18554e" stroke="#fce3bc" stroke-width="2"/>
+  <circle cx="443" cy="115" r="4" fill="none" stroke="#88c27a" stroke-width="2"/>
+  <circle cx="443" cy="118" r="1.8" fill="#ff5251"/>
+  <use href="#pine" transform="translate(388 108) scale(.65)"/>
+  <use href="#pine" transform="translate(495 98) scale(.8)"/>
+  <path fill="url(#snow)" d="M160 160C231 160 287 148 322 135Q374 127 451 135Q500 127 550 136Q586 131 620 118V160Z"/>
+
+  <!-- The village Christmas tree -->
+  <ellipse cx="545" cy="141" rx="63" ry="6" fill="#a3cdd7"/>
+  <path fill="#0b473b" d="M548 17L523 60L533 59L511 91L524 89L498 130Q543 146 596 129L571 89L585 91L562 59L572 60Z"/>
+  <path fill="#13805c" d="M548 18L523 60Q546 65 572 60ZM531 60L511 91Q544 100 585 91L564 61Q545 78 531 60ZM521 93L498 130Q545 142 596 129L574 92Q552 111 521 93Z"/>
+  <path fill="#e3f5ef" d="M548 18L530 48L541 43L547 48L553 40L563 46ZM530 64L518 81L531 76L540 82L550 75L564 80L571 74L564 64Q546 74 530 64ZM520 97L506 118L522 112L531 117L542 110L553 116L563 109L581 114L573 98Q547 109 520 97Z"/>
+  <path fill="none" stroke="#ffc560" stroke-width="2" d="M533 46Q542 58 568 56M521 76Q540 93 579 85M508 113Q552 134 587 117"/>
+  <g fill="#fff1a3">
+    <circle cx="541" cy="53" r="3"/><circle cx="558" cy="56" r="3"/>
+    <circle cx="529" cy="82" r="3"/><circle cx="547" cy="86" r="3"/><circle cx="572" cy="86" r="3"/>
+    <circle cx="515" cy="116" r="3"/><circle cx="534" cy="123" r="3"/><circle cx="559" cy="125" r="3"/><circle cx="582" cy="120" r="3"/>
+  </g>
+  <use href="#bauble" x="550" y="37"/><use href="#bauble" x="534" y="68"/>
+  <use href="#bauble" x="561" y="73"/><use href="#bauble" x="539" y="102"/>
+  <use href="#bauble" x="569" y="105"/><use href="#bauble" x="552" y="119"/>
+  <ellipse cx="548" cy="17" rx="23" ry="17" fill="url(#glow)"/>
+  <path fill="#ffe488" stroke="#fff5b5" d="M548 3L552 12L563 13L555 21L557 31L548 26L539 31L541 21L533 13L544 12Z"/>
+  <path fill="#e34842" d="M510 126H530V144H510Z"/>
+  <path fill="#ffc455" d="M518 126H522V144H518ZM508 129H532V132H508ZM531 134H546V146H531Z"/>
+  <path fill="#c7283e" d="M537 134H540V146H537ZM531 136H546V139H531Z"/>
+  <path fill="#fff" d="M185 160Q270 158 344 139T510 148Q567 148 620 132V160Z"/>
+</svg>

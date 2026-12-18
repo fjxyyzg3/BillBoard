@@ -822,6 +822,7 @@ export const messages = {
     },
     ui: {
       moreOptions: "更多选项",
+      christmasSnow: "圣诞雪景",
       hideAmounts: "隐藏金额",
       showAmounts: "显示金额",
       skipToContent: "跳到主要内容",
@@ -2420,6 +2421,7 @@ export const messages = {
     },
     ui: {
       moreOptions: "More options",
+      christmasSnow: "Christmas snow",
       hideAmounts: "Hide amounts",
       showAmounts: "Show amounts",
       skipToContent: "Skip to main content",

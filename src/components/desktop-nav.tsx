@@ -5,6 +5,7 @@ import Link from "next/link";
 import { VoiceEntryLink } from "@/components/voice-entry-link";
 import { AndroidUpdateButton } from "@/components/android-update-controls";
 import { AmountVisibilityToggle } from "@/components/amount-visibility-provider";
+import { ChristmasSwitch } from "@/components/christmas-theme";
 import { DesktopUpdateButton } from "@/components/desktop-update-controls";
 import { IosUpdateButton } from "@/components/ios-update-controls";
 import { usePathname } from "next/navigation";
@@ -39,7 +40,7 @@ export function DesktopNav({ labels, locale, versionLabel }: DesktopNavProps) {
   ];
 
   return (
-    <aside className="sticky top-0 hidden h-dvh w-56 max-w-[224px] shrink-0 overflow-y-auto border-r border-[var(--bb-warm-line)] bg-[#f8f7f5] md:flex md:flex-col">
+    <aside className="bb-sidebar sticky top-0 hidden h-dvh w-56 max-w-[224px] shrink-0 overflow-y-auto border-r border-[var(--bb-warm-line)] bg-[#f8f7f5] md:flex md:flex-col">
       <div className="px-[min(1.25rem,20px)] pb-5 pt-7">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -102,6 +103,7 @@ export function DesktopNav({ labels, locale, versionLabel }: DesktopNavProps) {
         ))}
       </nav>
       <div className="space-y-1 px-[min(1.75rem,28px)] pb-6">
+        <ChristmasSwitch label={messages.ui.christmasSnow} />
         <Link aria-current={pathname.startsWith("/account") ? "page" : undefined} className="flex min-h-11 items-center gap-3 text-sm text-[var(--bb-muted)] hover:text-[var(--bb-ink)]" href="/account"><UserRound aria-hidden="true" className="h-4 w-4" strokeWidth={1.6} />{labels.nav.account}</Link>
         <Link className="flex min-h-11 items-center gap-3 text-sm text-[var(--bb-muted)] hover:text-[var(--bb-ink)]" href="/help"><CircleHelp aria-hidden="true" className="h-4 w-4" strokeWidth={1.6} />{labels.nav.help}</Link>
         <AndroidUpdateButton />

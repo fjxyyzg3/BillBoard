@@ -44,7 +44,8 @@ export function SummaryCard({
 
   return (
     <Link
-      className={`${border} bb-tap relative block min-w-0 p-4 hover:bg-[var(--bb-warm-surface)] ${featured ? "col-span-2" : fullWidth ? "col-span-2 sm:col-span-1" : ""}`}
+      className={`${border} bb-tap relative block min-w-0 p-4 hover:bg-[var(--bb-warm-surface)] ${featured ? "bb-summary-featured col-span-2" : fullWidth ? "col-span-2 sm:col-span-1" : ""}`}
+      data-long-amount={featured && displayValue.length > 7 ? "" : undefined}
       data-testid="summary-card"
       href={href}
     >
