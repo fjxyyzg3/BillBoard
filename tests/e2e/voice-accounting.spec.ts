@@ -109,9 +109,9 @@ async function hold(page: Page, options: { touch?: boolean; permission?: boolean
   await expect(dialog(page).getByText(options.permission ? "请允许使用麦克风，并继续按住" : "正在录音", { exact: true })).toBeVisible();
   if (!options.permission) await expect(dialog(page).getByText(/^[1-9]\d* \/ 60 s$/)).toBeVisible();
   return {
-    async slideUp() {
-      if (session) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: position.x, y: position.y - 100, id: 1 }] });
-      else await page.mouse.move(position.x, position.y - 100);
+    async slideUp(distance = 100) {
+      if (session) await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: position.x, y: position.y - distance, id: 1 }] });
+      else await page.mouse.move(position.x, position.y - distance);
     },
     async release() {
       if (session) {
@@ -395,6 +395,93 @@ test.describe("voice accounting", () => {
       createdByMemberId: saved.member.id, source: null, sourceFingerprint: null, sourceImportedAt: null });
     expect(saved.requests).toHaveLength(1);
     expect(await pendingEntries(page)).toEqual([]);
+  });
+
+  test("protects touch hold recording from text selection and accidental cancel while keeping short touch taps navigable", async ({ page }) => {
+    await installMicrophone(page);
+    const asr = await transcriber(page);
+    await login(page);
+
+    const link = entryLink(page);
+    const box = await link.boundingBox();
+    if (!box) throw new Error("Voice navigation is not visible");
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+    // A short touch tap still navigates to /add even when touchstart suppresses native callouts/loupe.
+    const tapSession = await page.context().newCDPSession(page);
+    try {
+      await tapSession.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...center, id: 1 }] });
+      await tapSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+      await tapSession.detach();
+    }
+    await expect(page).toHaveURL(/\/add$/);
+    expect(await page.evaluate(() => (window as VoiceWindow).voiceFixture.calls)).toBe(0);
+
+    await page.getByRole("link", { name: "首页", exact: true }).click();
+    await expect(page).toHaveURL(/\/home$/);
+
+    // Dragging off the button during a short touch does not navigate.
+    const dragOffSession = await page.context().newCDPSession(page);
+    try {
+      await dragOffSession.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...center, id: 1 }] });
+      await dragOffSession.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: center.x, y: center.y - 120, id: 1 }] });
+      await dragOffSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+      await dragOffSession.detach();
+    }
+    await expect(page).toHaveURL(/\/home$/);
+
+    // Holding opens a non-selectable, non-interactive overlay positioned clear of the bottom entry button.
+    const pressed = await hold(page, { touch: true });
+    const overlay = page.getByTestId("voice-overlay");
+    const panel = dialog(page);
+    await expect(overlay).toBeVisible();
+    const panelBox = await panel.boundingBox();
+    const linkBox = await link.boundingBox();
+    expect(panelBox).not.toBeNull();
+    expect(linkBox).not.toBeNull();
+    expect(panelBox!.y + panelBox!.height).toBeLessThan(linkBox!.y);
+
+    await expect(panel.getByRole("button", { name: "停止并记账", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "取消录音", exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "关闭", exact: true })).toHaveCount(0);
+
+    const holdStyles = await page.evaluate(() => {
+      const overlayEl = document.querySelector<HTMLElement>('[data-testid="voice-overlay"]');
+      const dialogEl = document.querySelector<HTMLElement>('[role="dialog"]');
+      const selectEvent = new Event("selectstart", { cancelable: true });
+      const selectAllowed = document.dispatchEvent(selectEvent);
+      return {
+        holdingClass: document.documentElement.classList.contains("bb-voice-holding"),
+        overlayPointerEvents: overlayEl ? getComputedStyle(overlayEl).pointerEvents : null,
+        overlayUserSelect: overlayEl ? getComputedStyle(overlayEl).userSelect : null,
+        dialogUserSelect: dialogEl ? getComputedStyle(dialogEl).userSelect : null,
+        selectAllowed,
+      };
+    });
+    expect(holdStyles).toEqual({
+      holdingClass: true,
+      overlayPointerEvents: "none",
+      overlayUserSelect: "none",
+      dialogUserSelect: "none",
+      selectAllowed: false,
+    });
+
+    // Losing pointer capture or drifting upward 60px does not cancel an active hold recording.
+    await link.dispatchEvent("lostpointercapture");
+    await pressed.slideUp(60);
+    await expect(panel.getByText("松开取消", { exact: true })).toHaveCount(0);
+    await expect(panel.getByText("松开发送，上滑取消", { exact: true })).toBeVisible();
+
+    await pressed.release();
+    await expect(page.getByTestId("voice-success-notice").getByText(mixedSuccess, { exact: true })).toBeVisible();
+    await assertMicrophoneReleased(page);
+    expect(asr.state.calls).toBe(1);
+    expect(await page.evaluate(() => ({
+      holdingClass: document.documentElement.classList.contains("bb-voice-holding"),
+      bodyUserSelect: getComputedStyle(document.body).userSelect,
+    }))).toEqual({ holdingClass: false, bodyUserSelect: "auto" });
   });
 
   test("losing focus before the long-press threshold prevents any microphone permission request", async ({ page }) => {

@@ -1,5 +1,5 @@
 export const VOICE_LONG_PRESS_MS = 400;
-export const VOICE_CANCEL_DISTANCE_PX = 60;
+export const VOICE_CANCEL_DISTANCE_PX = 88;
 
 export function createVoicePress(callbacks: {
   onLongPress: () => void;

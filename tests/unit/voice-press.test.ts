@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createVoicePress, VOICE_LONG_PRESS_MS } from "@/lib/voice/press";
+import { createVoicePress, VOICE_CANCEL_DISTANCE_PX, VOICE_LONG_PRESS_MS } from "@/lib/voice/press";
 
 afterEach(() => vi.useRealTimers());
 
@@ -31,19 +31,22 @@ describe("voice press", () => {
     expect(gesture.end(1)).toBe("ignored");
   });
 
-  it("allows sliding up to cancel and returning before release to send", () => {
+  it("allows sliding up past the cancel threshold and ignores small upward drift", () => {
     vi.useFakeTimers();
     const gesture = press();
+    expect(VOICE_CANCEL_DISTANCE_PX).toBeGreaterThanOrEqual(88);
     gesture.begin(1, 200);
     vi.advanceTimersByTime(VOICE_LONG_PRESS_MS);
-    gesture.move(1, 140);
+    gesture.move(1, 200 - 60);
+    expect(gesture.onCancelChange).not.toHaveBeenCalled();
+    gesture.move(1, 200 - VOICE_CANCEL_DISTANCE_PX);
     expect(gesture.onCancelChange).toHaveBeenLastCalledWith(true);
-    gesture.move(1, 141);
+    gesture.move(1, 200 - VOICE_CANCEL_DISTANCE_PX + 1);
     expect(gesture.onCancelChange).toHaveBeenLastCalledWith(false);
     expect(gesture.end(1)).toBe("submit");
     gesture.begin(1, 200);
     vi.advanceTimersByTime(VOICE_LONG_PRESS_MS);
-    gesture.move(1, 100);
+    gesture.move(1, 200 - VOICE_CANCEL_DISTANCE_PX - 12);
     expect(gesture.end(1)).toBe("cancel");
   });
 
