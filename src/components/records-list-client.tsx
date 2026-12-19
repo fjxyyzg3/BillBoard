@@ -1,6 +1,5 @@
 "use client";
 
-import { invokeEncryptedAction } from "@/lib/encryption/client";
 import { Check, CheckSquare, CircleCheck, ReceiptText, Square } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -218,8 +217,7 @@ export function RecordsListClient({
     setSubmitting(true);
     setErrorMessage(null);
     try {
-      const result = await invokeEncryptedAction(
-        submitBatchRecordUpdate,
+      const result = await submitBatchRecordUpdate(
         {
           transactionIds: effectiveSelectedIds,
           ...(effectiveCategoryId ? { categoryId: effectiveCategoryId } : {}),

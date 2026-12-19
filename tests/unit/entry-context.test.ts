@@ -75,34 +75,6 @@ describe("entry state when authentication ends", () => {
     queue.dispose();
   });
 
-  it("keeps an opaque protected draft for the original identity until explicit logout or identity change", () => {
-    const { storage } = memoryStorage();
-    const key = `billboard:transaction-draft:v2:${entryContextStorageScope(context)}`;
-    const protectedDraft = JSON.stringify({ v: 1, encrypted: true, iv: Array(12).fill(1), ciphertext: Array(32).fill(2) });
-    storage.setItem(key, protectedDraft);
-    clearEntryBrowserState(storage, { preservePendingFor: context });
-    expect(storage.getItem(key)).toBe(protectedDraft);
-    clearEntryBrowserState(storage);
-    expect(storage.getItem(key)).toBeNull();
-    storage.setItem(key, protectedDraft);
-    retainCurrentEntryBrowserState(storage, { ...context, memberId: "new-identity" });
-    expect(storage.getItem(key)).toBeNull();
-  });
-
-  it("does not retain malformed objects that claim to be encrypted drafts", () => {
-    const { storage } = memoryStorage();
-    const key = `billboard:transaction-draft:v2:${entryContextStorageScope(context)}`;
-    for (const value of [
-      { v: 1, encrypted: true, iv: Array(12).fill(1), ciphertext: ["private note"] },
-      { v: 1, encrypted: true, iv: Array(11).fill(1), ciphertext: Array(32).fill(2) },
-      { v: 1, encrypted: true, iv: Array(12).fill(1), ciphertext: Array(32).fill(2), note: "private note" },
-    ]) {
-      storage.setItem(key, JSON.stringify(value));
-      clearEntryBrowserState(storage, { preservePendingFor: context });
-      expect(storage.getItem(key)).toBeNull();
-    }
-  });
-
   it("discards the old UUIDs for a new identity and prevents late old cleanup from deleting the new identity's state", () => {
     const { storage } = memoryStorage();
     const next = { ...context, memberId: "rejoined-member" };

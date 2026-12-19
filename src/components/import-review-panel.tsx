@@ -1,7 +1,5 @@
 "use client";
 
-import { invokeEncryptedAction } from "@/lib/encryption/client";
-
 import { ImportDraftRowStatus, ImportRowDecision } from "@prisma/client";
 import { ArrowRight, Check, ChevronDown, CircleAlert, CircleCheck, CircleMinus, Copy, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -77,7 +75,7 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, allM
     const decisions = Object.entries(dirtyRef.current).map(([rowId, decision]) => ({ rowId, decision }));
     if (decisions.length === 0) return true;
     try {
-      const result = await invokeEncryptedAction(saveImportReviewDecisions, draftId, decisions);
+      const result = await saveImportReviewDecisions(draftId, decisions);
       if (!result.success) throw new Error("Import decisions could not be saved");
       dirtyRef.current = {};
       setHasUnsavedChoices(false);
@@ -224,7 +222,7 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, allM
     setOriginal({ loading: true, record: null });
     setOriginalOpen(true);
     try {
-      const result = await invokeEncryptedAction(getImportCandidateDetail, draftId, rowId, candidateId);
+      const result = await getImportCandidateDetail(draftId, rowId, candidateId);
       if (request === originalRequest.current) setOriginal({ loading: false, record: result.success ? result.record : null });
     } catch {
       if (request === originalRequest.current) setOriginal({ loading: false, record: null });
@@ -476,7 +474,7 @@ export function ImportReviewPanel({ draftId, locale, source, rows, members, allM
               if (!confirmImportMappingNavigation()) return;
               void runAfterSave(async () => {
                 try {
-                  const result = await invokeEncryptedAction(confirmImportReviewDraft, draftId);
+                  const result = await confirmImportReviewDraft(draftId);
                   if (!result.success) {
                     if (result.error === "BUSY") { setFeedback("confirmBusy"); return; }
                     throw new Error("Import could not be confirmed");

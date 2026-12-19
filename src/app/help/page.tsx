@@ -65,7 +65,7 @@ export default async function HelpPage() {
             </a>
           </li>)}
           <li><a className="flex min-h-11 items-center gap-3 py-2 text-sm hover:text-[var(--bb-primary)]" href="#faq">
-            <span aria-hidden="true" className="w-5 shrink-0 text-xs tabular-nums text-[var(--bb-muted)]">10</span>{labels.faqTitle}
+            <span aria-hidden="true" className="w-5 shrink-0 text-xs tabular-nums text-[var(--bb-muted)]">{String(labels.chapters.length + 1).padStart(2, "0")}</span>{labels.faqTitle}
           </a></li>
         </ol>
         <p className="mt-4 border-t border-[var(--bb-warm-line)] pt-4 text-xs leading-6 text-[var(--bb-muted)]">{labels.demoCaption} {labels.imageHint}</p>

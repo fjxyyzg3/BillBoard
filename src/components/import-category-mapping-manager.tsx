@@ -1,9 +1,6 @@
 "use client";
 
 import { IosSelect } from "@/components/ios-select";
-
-import { invokeEncryptedAction } from "@/lib/encryption/client";
-
 import { useRouter } from "next/navigation";
 import { useImportMappingNavigationGuard } from "@/components/use-import-mapping-navigation-guard";
 import styles from "./finance-b2.module.css";
@@ -81,7 +78,7 @@ export function ImportCategoryMappingManager({ locale, mappings, categories }: P
     setSaving(true);
     setFeedback(null);
     try {
-      const result = await invokeEncryptedAction(saveManagedImportMappings, changes);
+      const result = await saveManagedImportMappings(changes);
       if (result.status !== "saved") {
         setFeedback(result.status);
         return;

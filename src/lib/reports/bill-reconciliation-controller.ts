@@ -23,7 +23,7 @@ export const RECONCILIATION_APPLICATION_STORAGE_KEY = "billboard:bill-reconcilia
 export const RECONCILIATION_APPLICATION_STORAGE_PREFIX = `${RECONCILIATION_APPLICATION_STORAGE_KEY}:`;
 export const MAX_RECONCILIATION_APPLICATION_POINTERS = 32;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const errors = new Set<BillAnalysisErrorCode>(["INVALID", "CONSENT_REQUIRED", "BUSY", "TOO_LARGE", "NO_DATA", "NOT_ACCEPTED", "CONFLICT", "UNAUTHORIZED", "ENCRYPTION_CHANGED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "INVALID_RESPONSE", "UNAVAILABLE"]);
+const errors = new Set<BillAnalysisErrorCode>(["INVALID", "CONSENT_REQUIRED", "BUSY", "TOO_LARGE", "NO_DATA", "NOT_ACCEPTED", "CONFLICT", "UNAUTHORIZED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "INVALID_RESPONSE", "UNAVAILABLE"]);
 export const emptyReconciliationApplication: ReconciliationApplicationSnapshot = { ready: false, storageAvailable: true, pending: null, phase: null, outcome: null, accessError: null, noticeVisible: false, selectionIds: null, manualGroups: null, draftRevision: 0 };
 
 function object(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
@@ -310,7 +310,7 @@ export class ReconciliationApplicationController {
       if (!object(value) || !object(value.result) || value.result.requestId !== pending.requestId || !["success", "error", "unknown"].includes(String(value.result.status)) ||
         (value.result.status === "error" && !errors.has(value.result.error as BillAnalysisErrorCode))) throw new Error("Invalid application receipt");
       const result = value.result as ReconciliationApplyOutcome;
-      if (result.status === "unknown" || result.error === "UNAUTHORIZED" || result.error === "ENCRYPTION_CHANGED") {
+      if (result.status === "unknown" || result.error === "UNAUTHORIZED") {
         this.update({ phase: "unknown", accessError: result.error ?? null });
         return;
       }

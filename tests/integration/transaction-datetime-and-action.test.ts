@@ -232,8 +232,3 @@ describe("submitTransaction", () => {
     expect(revalidatePathMock.mock.calls).toEqual([["/home"], ["/records"]]);
   });
 });
-
-vi.mock("@/lib/encryption/request", () => ({
-  withHouseholdEncryption: async (_input: unknown, work: () => Promise<unknown>) => work(),
-  extractEncryption: (form: FormData) => { form.delete("__householdEncryption"); return undefined; },
-}));

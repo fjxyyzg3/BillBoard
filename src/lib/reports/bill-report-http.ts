@@ -1,13 +1,10 @@
 import { z } from "zod";
 import { after } from "next/server";
 import { requireAppSession } from "@/lib/auth/session";
-import { parseEncryptionInput, withHouseholdEncryption } from "@/lib/encryption/request";
 import { billAnalysisScopeSchema } from "@/lib/reports/bill-analysis-protocol";
 import { billAnalysisErrorCode } from "@/lib/reports/bill-analysis-service";
 import { queryBillAnalysisRequest, cancelBillAnalysisRequest, readBillAnalysisReport, listBillAnalysisReports, listBillAnalysisEntries, BillAnalysisStoreError } from "@/lib/reports/bill-analysis-store";
 import { abortBillAnalysisExecution, reapStoppedBillAnalysisExecutions } from "@/lib/reports/bill-analysis-owner";
-import { assertEncryptionTransport } from "@/lib/encryption/transport";
-import { createBillAnalysisTaskContext } from "@/lib/reports/bill-analysis-task-context";
 import { submitBillAnalysisTask } from "@/lib/reports/bill-analysis-runtime";
 import { getServerLocale } from "@/lib/i18n-server";
 import { parseReconciliationApplyInput } from "./bill-reconciliation-application-protocol";
@@ -64,14 +61,12 @@ async function readInput(request: Request) {
     const raw: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new InputError(400);
     const body = raw as Record<string, unknown>;
-    const encryption = parseEncryptionInput(body.encryption);
-    delete body.encryption;
     if (body.operation === "apply") {
       const application = { ...body };
       delete application.operation;
-      return { input: { operation: "apply" as const, ...parseReconciliationApplyInput(application) }, encryption };
+      return { operation: "apply" as const, ...parseReconciliationApplyInput(application) };
     }
-    return { input: inputSchema.parse(body), encryption };
+    return inputSchema.parse(body);
   } finally {
     signal.removeEventListener("abort", cancel);
     cancel();
@@ -83,59 +78,55 @@ async function readInput(request: Request) {
 export async function handleBillReportPost(request: Request, purpose: "analysis" | "reconciliation") {
   const startedAt = Date.now();
   try {
-    const original = await requireAppSession();
+    const session = await requireAppSession();
     assertOrigin(request);
-    const { input, encryption } = await readInput(request);
+    const input = await readInput(request);
     request.signal.throwIfAborted();
     if (input.operation === "generate") {
       if (purpose !== "reconciliation") throw new InputError(410);
-      if (encryption?.code) assertEncryptionTransport(request.headers);
-      const context = await createBillAnalysisTaskContext(original, encryption, startedAt);
-      const result = await submitBillAnalysisTask(original, { ...input, purpose }, context, startedAt, (completion) => after(completion));
+      const result = await submitBillAnalysisTask(session, { ...input, purpose }, startedAt, (completion) => after(completion));
       return Response.json({ result }, { headers });
     }
     if (input.operation === "entries") await reapStoppedBillAnalysisExecutions();
     const locale = input.operation === "entries" && input.locale ? input.locale : await getServerLocale();
-    const result = await withHouseholdEncryption(encryption, async (session) => {
-      if (session.appSessionId !== original.appSessionId) throw new Error("Unauthorized");
-      if (input.operation === "apply") {
-        if (purpose !== "reconciliation") throw new InputError(410);
-        const { applyBillReconciliation } = await import("./bill-reconciliation-application");
-        const common = { requestId: input.requestId, reportId: input.reportId, generation: input.generation, suggestionIds: input.suggestionIds };
-        if (input.version === 3) return { result: await applyBillReconciliation(session, { ...common, version: 3, manualGroups: input.manualGroups }) };
-        return { result: await applyBillReconciliation(session, input.version === 2 ? { ...common, version: 2, manualGroups: input.manualGroups } : common) };
+    let result: unknown;
+    if (input.operation === "apply") {
+      if (purpose !== "reconciliation") throw new InputError(410);
+      const { applyBillReconciliation } = await import("./bill-reconciliation-application");
+      const common = { requestId: input.requestId, reportId: input.reportId, generation: input.generation, suggestionIds: input.suggestionIds };
+      if (input.version === 3) result = { result: await applyBillReconciliation(session, { ...common, version: 3, manualGroups: input.manualGroups }) };
+      else result = { result: await applyBillReconciliation(session, input.version === 2 ? { ...common, version: 2, manualGroups: input.manualGroups } : common) };
+    } else if (input.operation === "query-application") {
+      if (purpose !== "reconciliation") throw new InputError(410);
+      const { queryBillReconciliationApplication } = await import("./bill-reconciliation-application");
+      result = { result: await queryBillReconciliationApplication(session, input.requestId) };
+    } else if (input.operation === "query") {
+      await reapStoppedBillAnalysisExecutions();
+      try { result = { result: await queryBillAnalysisRequest(session, input.requestId) }; }
+      catch (error) {
+        if (error instanceof BillAnalysisStoreError && error.code === "CONFLICT") result = { result: { requestId: input.requestId, status: "error", error: "CONFLICT" } };
+        else throw error;
       }
-      if (input.operation === "query-application") {
-        if (purpose !== "reconciliation") throw new InputError(410);
-        const { queryBillReconciliationApplication } = await import("./bill-reconciliation-application");
-        return { result: await queryBillReconciliationApplication(session, input.requestId) };
+    } else if (input.operation === "cancel") {
+      let outcome;
+      try { outcome = await cancelBillAnalysisRequest(session, input.requestId); }
+      catch (error) {
+        if (error instanceof BillAnalysisStoreError && error.code === "CONFLICT") outcome = { requestId: input.requestId, status: "error", error: "CONFLICT" } as const;
+        else throw error;
       }
-      if (input.operation === "query") {
-        await reapStoppedBillAnalysisExecutions();
-        try { return { result: await queryBillAnalysisRequest(session, input.requestId) }; }
-        catch (error) {
-          if (error instanceof BillAnalysisStoreError && error.code === "CONFLICT") return { result: { requestId: input.requestId, status: "error", error: "CONFLICT" } };
-          throw error;
-        }
-      }
-      if (input.operation === "cancel") {
-        let result;
-        try { result = await cancelBillAnalysisRequest(session, input.requestId); }
-        catch (error) {
-          if (error instanceof BillAnalysisStoreError && error.code === "CONFLICT") return { result: { requestId: input.requestId, status: "error", error: "CONFLICT" } };
-          throw error;
-        }
-        if (result.status === "stopping") abortBillAnalysisExecution(session, input.requestId);
-        return { result };
-      }
-      if (input.operation === "report") return { report: await readBillAnalysisReport(session, { ...input, purpose }, locale) };
-      if (input.operation === "entries") return listBillAnalysisEntries(session, input.cursor, locale);
-      return listBillAnalysisReports(session, input.cursor, locale);
-    }, { readOnly: input.operation === "report" || input.operation === "list" || input.operation === "entries", receiptQuery: input.operation === "query" || input.operation === "cancel" || input.operation === "query-application" });
+      if (outcome.status === "stopping") abortBillAnalysisExecution(session, input.requestId);
+      result = { result: outcome };
+    } else if (input.operation === "report") {
+      result = { report: await readBillAnalysisReport(session, { ...input, purpose }, locale) };
+    } else if (input.operation === "entries") {
+      result = await listBillAnalysisEntries(session, input.cursor, locale);
+    } else {
+      result = await listBillAnalysisReports(session, input.cursor, locale);
+    }
     return Response.json(result, { headers });
   } catch (error) {
     const code = error instanceof InputError || error instanceof z.ZodError || error instanceof SyntaxError ? "INVALID" : billAnalysisErrorCode(error);
-    const status = error instanceof InputError ? error.status : code === "UNAUTHORIZED" ? 401 : code === "INVALID" ? 400 : code === "ENCRYPTION_CHANGED" ? 409 : 503;
+    const status = error instanceof InputError ? error.status : code === "UNAUTHORIZED" ? 401 : code === "INVALID" ? 400 : 503;
     return Response.json({ error: code }, { status, headers });
   }
 }

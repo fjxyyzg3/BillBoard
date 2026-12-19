@@ -9,8 +9,6 @@ import { getHouseholdManagement } from "@/lib/identity/households";
 import { formatLocaleDateTime, getMessages } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n-server";
 import { changeHouseholdMembershipAction, createHouseholdInvitationAction, revokeHouseholdInvitationAction } from "../actions";
-import { EncryptionSettings } from "@/components/encryption-settings";
-import { getHouseholdEncryptionStatus } from "@/lib/encryption/request";
 
 export function generateMetadata() {
   return getPageMetadata((messages) => messages.identity.householdTitle);
@@ -27,7 +25,6 @@ export default async function HouseholdPage() {
   if (!account.householdId || !account.memberId) return <div className="space-y-3 py-6"><h1 className="text-2xl font-medium text-[var(--bb-ink)]">{labels.noHousehold}</h1><p className="max-w-lg text-sm leading-6 text-[var(--bb-muted)]">{labels.noHouseholdHelp}</p></div>;
   const context = await requireAppSession();
   const overview = await getHouseholdManagement(context);
-  const encryptionStatus = await getHouseholdEncryptionStatus(context);
   const owner = overview.role === "OWNER";
   // Request-time display only; the service rechecks expiry when an invitation is used.
   // eslint-disable-next-line react-hooks/purity
@@ -45,7 +42,6 @@ export default async function HouseholdPage() {
       <IdentitySection description={labels.inviteHelp} title={labels.inviteMember}><IdentityForm action={createHouseholdInvitationAction} labels={labels} refresh submitLabel={labels.sendInvitation}><input name="locale" type="hidden" value={locale} /><IdentityField autoComplete="email" label={labels.invitedEmail} maxLength={254} name="email" type="email" /></IdentityForm></IdentitySection>
       <IdentitySection description={labels.inviteHelp} title={labels.invitationsTitle}><IdentityInvitations action={revokeHouseholdInvitationAction} empty={labels.noInvitations} invitations={overview.invitations.map((entry) => ({ ...entry, expiresAt: entry.expiresAt.toISOString(), sentAt: entry.sentAt?.toISOString() ?? null, consumedAt: entry.consumedAt?.toISOString() ?? null, revokedAt: entry.revokedAt?.toISOString() ?? null }))} labels={labels} locale={locale} now={now} /></IdentitySection>
     </> : null}
-    <EncryptionSettings identity={{ accountId: context.id, householdId: context.householdId, memberId: context.memberId }} locale={locale} status={encryptionStatus} />
     <IdentitySection description={labels.leaveHelp} title={labels.leave}>
       {owner ? <p className="text-sm leading-6 text-[var(--bb-muted)]">{labels.ownerLeaveHelp}</p> : <IdentityForm action={changeHouseholdMembershipAction} confirmation={labels.leaveConfirm} labels={labels} submitLabel={labels.leave}><input name="operation" type="hidden" value="leave" /><IdentityField autoComplete="current-password" label={labels.currentPassword} name="currentPassword" type="password" /></IdentityForm>}
     </IdentitySection>

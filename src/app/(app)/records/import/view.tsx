@@ -1,5 +1,4 @@
 import { AndroidUpdateFormStatus } from "@/components/android-update-form-status";
-import { EncryptedForm } from "@/components/encrypted-form";
 import { ImportCategoryMappingForm } from "@/components/import-category-mapping-form";
 import { ImportHistoryDiscardButton } from "@/components/import-history-discard-button";
 import { ImportReviewPanel } from "@/components/import-review-panel";
@@ -182,7 +181,7 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
               </div>
             </section>
           ) : null}
-          <EncryptedForm action={uploadImportDraft} className="ios-panel space-y-4 p-5">
+          <form action={uploadImportDraft} className="ios-panel space-y-4 p-5">
           <AndroidUpdateFormStatus />
           <input name="context" type="hidden" value={JSON.stringify(ledgerPage.context)} />
           <LedgerEntrySelector locale={locale} />
@@ -242,7 +241,7 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
             </span>
           </label>
           <ImportUploadButton locale={locale} />
-        </EncryptedForm>
+        </form>
         </div>
       ) : summary.blockedReason ? (
         <div className="ios-panel space-y-2 p-4 sm:p-5" role="status">
@@ -363,7 +362,7 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
           </div>
 
           {shouldShowPaymentOwnerForm && paymentOwnerMemberId ? (
-            <EncryptedForm action={savePaymentOwnerMember} className="ios-panel scroll-mt-4 space-y-3 p-4 sm:p-5" id="import-members">
+            <form action={savePaymentOwnerMember} className="ios-panel scroll-mt-4 space-y-3 p-4 sm:p-5" id="import-members">
               <AndroidUpdateFormStatus />
               <input name="draftId" type="hidden" value={summary.id} />
               <input name="reviewStatus" type="hidden" value={review.status} />
@@ -387,11 +386,11 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
               >
                 {messages.import.saveOwnerMember}
               </button>
-            </EncryptedForm>
+            </form>
           ) : null}
 
           {shouldShowMemberMappingForm ? (
-            <EncryptedForm action={saveImportMemberMappings} className="ios-panel scroll-mt-4 space-y-3 p-4 sm:p-5" id="import-members">
+            <form action={saveImportMemberMappings} className="ios-panel scroll-mt-4 space-y-3 p-4 sm:p-5" id="import-members">
               <AndroidUpdateFormStatus />
               <input name="draftId" type="hidden" value={summary.id} />
               <input name="reviewStatus" type="hidden" value={review.status} />
@@ -426,7 +425,7 @@ export function ImportView({ data }: { data: Awaited<ReturnType<typeof loadImpor
               >
                 {messages.import.saveMemberMappings}
               </button>
-            </EncryptedForm>
+            </form>
           ) : null}
 
           {mappingGroups.length > 0 ? (

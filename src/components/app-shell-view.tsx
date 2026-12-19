@@ -22,6 +22,7 @@ import { getMessages } from "@/lib/i18n";
 export type AppShellViewProps = {
   locale: import("@/lib/i18n").Locale;
   children: ReactNode;
+  accountId: string;
   currentMemberId: string;
   catalog: LedgerCatalog;
   initialPreference?: string;
@@ -30,20 +31,21 @@ export type AppShellViewProps = {
   initialAmountHidden?: boolean;
 };
 
-export function AppShellView({ children, currentMemberId, catalog, initialPreference, initialProcessing, amountVisibilityScope, initialAmountHidden = false, locale }: AppShellViewProps) {
+export function AppShellView({ children, accountId, currentMemberId, catalog, initialPreference, initialProcessing, amountVisibilityScope, initialAmountHidden = false, locale }: AppShellViewProps) {
   const messages = getMessages(locale);
   const versionLabel = formatAppVersion(packageJson.version);
+  const appIdentity = { accountId, householdId: catalog.identity.householdId, memberId: catalog.identity.memberId };
 
   return (
     <AppFiltersProvider locale={locale}>
       <AmountVisibilityProvider initialHidden={initialAmountHidden} key={`visibility:${amountVisibilityScope ?? `${catalog.identity.householdId}:${currentMemberId}`}`} scope={amountVisibilityScope}>
       <LedgerProvider catalog={catalog} initialPreference={initialPreference}>
       <ProcessingProvider initialChoices={initialProcessing} locale={locale} key={`processing:${catalog.identity.householdId}:${currentMemberId}`}>
-      <BillAnalysisProvider identity={catalog.identity} locale={locale} key={`analysis:${catalog.identity.householdId}:${currentMemberId}`}>
+      <BillAnalysisProvider identity={appIdentity} locale={locale} key={`analysis:${accountId}:${catalog.identity.householdId}:${currentMemberId}`}>
       <NaturalLanguageProvider currentMemberId={currentMemberId} locale={locale} key={`${catalog.identity.householdId}:${currentMemberId}`}>
         <VoiceAccountingProvider locale={locale}>
           <AndroidUpdateProvider locale={locale}>
-          <DesktopUpdateProvider locale={locale}>
+          <DesktopUpdateProvider identity={appIdentity} locale={locale}>
           <IosUpdateProvider locale={locale} key={JSON.stringify([catalog.identity.householdId, currentMemberId])}>
           <div className="mx-auto flex min-h-dvh w-full max-w-[1440px] md:flex-row">
             <a className="sr-only rounded-lg bg-[var(--bb-surface)] px-4 py-3 text-sm font-medium text-[var(--bb-ink)] shadow-[var(--bb-shadow-lg)] focus:not-sr-only focus:fixed focus:left-4 focus:top-[calc(1rem+env(safe-area-inset-top))] focus:z-[100]" href="#main-content">

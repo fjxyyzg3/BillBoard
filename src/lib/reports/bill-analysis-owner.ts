@@ -38,9 +38,9 @@ const active = ["PREPARING", "RUNNING", "STOPPING"] as const;
 
 // Only the owner calls this after local work and its HTTP cleanup have settled.
 export async function finishBillAnalysisExecution(session: BillAnalysisSession, requestId: string, lease: ResourceLease): Promise<void> {
-  const { physicalDb } = await import("@/lib/db");
+  const { db } = await import("@/lib/db");
   runtime().settled.add(lease.token);
-  await physicalDb.$transaction(async (tx) => {
+  await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Household" WHERE id=${session.householdId} FOR UPDATE`;
     const row = await tx.billAnalysisRequest.findFirst({ where: {
       householdId: session.householdId, createdByMemberId: session.memberId, originalAppSessionId: session.appSessionId,
@@ -58,11 +58,11 @@ export async function finishBillAnalysisExecution(session: BillAnalysisSession, 
 
 // Stopped runtime proofs are supplied only by the trusted host restart supervisor.
 export async function reapStoppedBillAnalysisExecutions(confirmedStoppedRuntimes: readonly string[] = []): Promise<number> {
-  const { physicalDb } = await import("@/lib/db");
+  const { db } = await import("@/lib/db");
   const proofs = new Set(confirmedStoppedRuntimes);
-  const leases = await physicalDb.resourceLease.findMany({ where: { kind: "ai", taskKey: { startsWith: "bill-analysis:" } }, select: { token: true } });
+  const leases = await db.resourceLease.findMany({ where: { kind: "ai", taskKey: { startsWith: "bill-analysis:" } }, select: { token: true } });
   if (!leases.length) return 0;
-  const rows = await physicalDb.billAnalysisRequest.findMany({ where: { leaseToken: { in: leases.map(({ token }) => token) }, ownerId: { not: null } }, select: {
+  const rows = await db.billAnalysisRequest.findMany({ where: { leaseToken: { in: leases.map(({ token }) => token) }, ownerId: { not: null } }, select: {
     id: true, householdId: true, createdByMemberId: true, clientRequestId: true, leaseToken: true,
     ownerId: true, ownerRuntime: true, ownerPid: true, ownerStartedAt: true,
   } });
@@ -73,7 +73,7 @@ export async function reapStoppedBillAnalysisExecutions(confirmedStoppedRuntimes
     const locallySettled = owner.id === getBillAnalysisOwner().id && !!row.leaseToken && runtime().settled.has(row.leaseToken);
     const stoppedForeignRuntime = owner.runtime !== getBillAnalysisOwner().runtime && proofs.has(owner.runtime);
     if (!locallySettled && !stoppedForeignRuntime && !isBillAnalysisOwnerStopped(owner)) continue;
-    reaped += await physicalDb.$transaction(async (tx) => {
+    reaped += await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Household" WHERE id=${row.householdId} FOR UPDATE`;
       const found = await tx.billAnalysisRequest.findFirst({ where: { id: row.id, ownerId: owner.id, ownerRuntime: owner.runtime,
         ownerPid: owner.pid, ownerStartedAt: owner.startedAt, leaseToken: row.leaseToken }, select: { id: true, status: true } });

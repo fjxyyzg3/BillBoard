@@ -24,7 +24,7 @@ export async function runReaper(args) {
     const importedOwner = await import("../../src/lib/reports/bill-analysis-owner.ts");
     const importedDatabase = await import("../../src/lib/db.ts");
     const owners = importedOwner.default ?? importedOwner;
-    database = (importedDatabase.default ?? importedDatabase).physicalDb;
+    database = (importedDatabase.default ?? importedDatabase).db;
     return await owners.reapStoppedBillAnalysisExecutions(runtimes);
   } finally { await database?.$disconnect(); }
 }

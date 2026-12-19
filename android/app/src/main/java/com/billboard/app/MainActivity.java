@@ -53,11 +53,9 @@ public final class MainActivity extends ComponentActivity {
     private static final String INTERRUPT_CAPTURE = "window.dispatchEvent(new Event('blur'));";
     private final OriginPolicy originPolicy = new OriginPolicy(BuildConfig.APP_ORIGIN);
     private final MicrophoneGate microphoneGate = new MicrophoneGate(originPolicy);
-    private final HouseholdKeyBridge.CameraGate cameraGate = new HouseholdKeyBridge.CameraGate(originPolicy);
     private FrameLayout root;
     private WebView webView;
     private AndroidUpdater updater;
-    private HouseholdKeyBridge householdKeys;
     private LinearLayout errorPanel;
     private TextView errorTitle;
     private TextView errorMessage;
@@ -71,8 +69,6 @@ public final class MainActivity extends ComponentActivity {
     private String retryUrl = BuildConfig.APP_ORIGIN + "/home";
     private PermissionRequest microphoneRequest;
     private long microphoneToken;
-    private PermissionRequest cameraRequest;
-    private long cameraToken;
     private ValueCallback<Uri[]> fileCallback;
     private String filePage;
 
@@ -88,17 +84,6 @@ public final class MainActivity extends ComponentActivity {
                     if (request != null) request.deny();
                     if (foreground) notice(granted ? R.string.microphone_ready : R.string.microphone_denied);
                 }
-            });
-
-    private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
-            new ActivityResultContracts.RequestPermission(), granted -> {
-                permissionInFlight = false;
-                PermissionRequest request = cameraRequest;
-                cameraRequest = null;
-                if (request != null && webView != null
-                        && cameraGate.complete(cameraToken, webView.getUrl(), granted)) {
-                    request.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-                } else if (request != null) request.deny();
             });
 
     private final ActivityResultLauncher<Intent> filePicker = registerForActivityResult(
@@ -137,7 +122,6 @@ public final class MainActivity extends ComponentActivity {
         bars.setAppearanceLightNavigationBars(true);
         createErrorPanel();
         updater = new AndroidUpdater(this);
-        householdKeys = new HouseholdKeyBridge(this);
         createWebView();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
@@ -212,7 +196,6 @@ public final class MainActivity extends ComponentActivity {
         webView.setWebViewClient(new LedgerClient());
         webView.setWebChromeClient(new LedgerChromeClient());
         updater.attach(webView);
-        householdKeys.attach(webView);
         webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, length) -> notice(R.string.download_unavailable));
         root.addView(webView, 0, new FrameLayout.LayoutParams(-1, -1));
     }
@@ -229,7 +212,6 @@ public final class MainActivity extends ComponentActivity {
 
     private void showFailure(boolean tls) {
         updater.pageChanged(null);
-        householdKeys.pageChanged(null);
         loadFailed = true;
         tlsFailure = tls;
         interruptCapture();
@@ -275,17 +257,8 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
-    private void cancelCameraRequest() {
-        cameraGate.invalidate();
-        if (cameraRequest != null) {
-            cameraRequest.deny();
-            cameraRequest = null;
-        }
-    }
-
     private void interruptCapture() {
         cancelMicrophoneRequest();
-        cancelCameraRequest();
         if (webView != null && originPolicy.isTrusted(webView.getUrl())) {
             // The existing recorder cancels on blur, including late getUserMedia results.
             webView.evaluateJavascript(INTERRUPT_CAPTURE, null);
@@ -314,9 +287,7 @@ public final class MainActivity extends ComponentActivity {
         super.onResume();
         foreground = true;
         if (updater != null) updater.resume();
-        if (householdKeys != null) householdKeys.resume();
         microphoneGate.resume();
-        cameraGate.resume();
         if (webView != null) {
             webView.onResume();
             if (!loadFailed) webView.setVisibility(View.VISIBLE);
@@ -327,9 +298,7 @@ public final class MainActivity extends ComponentActivity {
     @Override protected void onPause() {
         foreground = false;
         if (updater != null) updater.pause();
-        if (householdKeys != null) householdKeys.pause();
         microphoneGate.pause();
-        cameraGate.pause();
         interruptCapture();
         if (webView != null) {
             webView.setVisibility(View.INVISIBLE);
@@ -346,9 +315,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onDestroy() {
         if (updater != null) updater.close();
-        if (householdKeys != null) householdKeys.close();
         cancelMicrophoneRequest();
-        cancelCameraRequest();
         cancelFileSelection();
         if (webView != null) {
             root.removeView(webView);
@@ -381,9 +348,7 @@ public final class MainActivity extends ComponentActivity {
 
         @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
             updater.pageChanged(url);
-            householdKeys.pageChanged(url);
             cancelMicrophoneRequest();
-            cancelCameraRequest();
             cancelFileSelection();
             if (!originPolicy.isTrusted(url)) {
                 showFailure(false);
@@ -398,9 +363,7 @@ public final class MainActivity extends ComponentActivity {
 
         @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
             updater.historyChanged(url);
-            householdKeys.pageChanged(url);
             cancelMicrophoneRequest();
-            cancelCameraRequest();
             cancelFileSelection();
         }
 
@@ -427,9 +390,7 @@ public final class MainActivity extends ComponentActivity {
 
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             updater.detachPage();
-            householdKeys.detachPage();
             cancelMicrophoneRequest();
-            cancelCameraRequest();
             cancelFileSelection();
             root.removeView(view);
             view.destroy();
@@ -451,26 +412,6 @@ public final class MainActivity extends ComponentActivity {
 
         @Override public void onPermissionRequest(PermissionRequest request) {
             cancelMicrophoneRequest();
-            cancelCameraRequest();
-            String[] resources = request.getResources();
-            if (resources.length == 1 && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])) {
-                long token = cameraGate.begin(request.getOrigin().toString(), webView.getUrl(), resources);
-                if (token == 0 || permissionInFlight) {
-                    request.deny();
-                    return;
-                }
-                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    if (cameraGate.complete(token, webView.getUrl(), true)) {
-                        request.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-                    } else request.deny();
-                    return;
-                }
-                cameraRequest = request;
-                cameraToken = token;
-                permissionInFlight = true;
-                cameraPermission.launch(Manifest.permission.CAMERA);
-                return;
-            }
             long token = microphoneGate.begin(request.getOrigin().toString(), webView.getUrl(), request.getResources());
             if (token == 0 || permissionInFlight) {
                 request.deny();
@@ -492,10 +433,6 @@ public final class MainActivity extends ComponentActivity {
             if (request == microphoneRequest) {
                 microphoneRequest = null;
                 microphoneGate.invalidate();
-            }
-            if (request == cameraRequest) {
-                cameraRequest = null;
-                cameraGate.invalidate();
             }
         }
 

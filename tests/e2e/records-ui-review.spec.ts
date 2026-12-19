@@ -2,8 +2,6 @@ import { randomUUID } from "node:crypto";
 import { ImportDraftRowStatus, ImportRowDecision, PrismaClient, TransactionType } from "@prisma/client";
 import { hash } from "argon2";
 import { expect, test, type Page } from "./fixtures";
-import { createHouseholdCode, createKeyRing, encodeHouseholdCode, sealKeyRing } from "../../src/lib/encryption/crypto";
-import { encryptRow } from "../../src/lib/encryption/protected-models";
 import { getMessages } from "../../src/lib/i18n";
 
 const labels = getMessages("zh-CN");
@@ -70,42 +68,21 @@ test.afterEach(async () => {
   } finally { await prisma.$disconnect(); }
 });
 
-test("encrypted top-bar search succeeds and failed filters keep feedback inside their dialog", async ({ page }) => {
+test("top-bar search succeeds and failed filters keep feedback inside their dialog", async ({ page }) => {
   const prisma = database();
   try {
     const data = await fixture(prisma);
     const note = `Private search record ${randomUUID()}`;
-    const record = await prisma.transaction.create({ data: {
+    await prisma.transaction.create({ data: {
       householdId: data.household.id, ledgerId: data.ledger.id, actorMemberId: data.member.id, createdByMemberId: data.member.id,
       categoryId: data.categoryA.id, type: "EXPENSE", amountFen: 1234, occurredAt: new Date(), note,
     } });
-    const code = createHouseholdCode(data.household.id), ring = createKeyRing(code), encoded = encodeHouseholdCode(code);
-    const protectedLedger = await encryptRow("ledger", data.ledger, ring, data.household.id, data.categoryA.id);
-    const protectedRecord = await encryptRow("transaction", record, ring, data.household.id, data.categoryA.id, data.ledger.id);
-    await prisma.ledger.update({ where: { id: data.ledger.id }, data: {
-      name: String(protectedLedger.name), encryptedPayload: String(protectedLedger.encryptedPayload), encryptionRevision: String(protectedLedger.encryptionRevision),
-    } });
-    await prisma.transaction.update({ where: { id: record.id }, data: {
-      amountFen: 0, occurredAt: new Date(0), note: null, source: "encrypted", sourceFingerprint: String(protectedRecord.sourceFingerprint),
-      encryptedPayload: String(protectedRecord.encryptedPayload), encryptionRevision: String(protectedRecord.encryptionRevision),
-    } });
-    await prisma.householdEncryption.create({ data: {
-      householdId: data.household.id, mode: "ENCRYPTED", revision: 1, generation: code.generation, keyVersion: code.keyVersion,
-      sealedKeyRing: await sealKeyRing(code, ring),
-    } });
     await login(page, data.user.email);
-    await page.getByLabel("家庭解锁码", { exact: true }).fill(encoded);
-    await page.getByRole("button", { name: "导入并解锁", exact: true }).click();
     await expect(page.getByRole("heading", { name: "首页", exact: true })).toBeVisible();
     await page.goto("/records?mode=all");
     const search = page.getByLabel(labels.common.search, { exact: true });
     await search.fill(note);
-    const admitted = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/records/search");
     await search.press("Enter");
-    const request = await admitted;
-    expect(request.postData()).toContain(encoded);
-    expect(request.url()).not.toContain(encoded);
-    expect(JSON.stringify(request.headers())).not.toContain(encoded);
     await expect(page).toHaveURL((url) => url.pathname === "/records" && Boolean(url.searchParams.get("search")));
     await expect(page.getByRole("link").filter({ hasText: note })).toBeVisible();
     await expect(search).toHaveValue(note);

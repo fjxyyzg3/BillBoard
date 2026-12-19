@@ -1,18 +1,11 @@
-import { Buffer } from "node:buffer";
 import { Prisma, TransactionType } from "@prisma/client";
 import { db } from "@/lib/db";
-import { financialSnapshotOptions, MAX_FINANCIAL_SCAN_BYTES } from "@/lib/encryption/financial-queries";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
-import { EncryptionRequestError } from "@/lib/encryption/types";
 import { authorizeLedgerReadScope } from "@/lib/ledgers/server";
 import type { CompletedImportBatchQuery } from "@/lib/imports/history";
 import type { RecordAmountFilter } from "@/lib/records/amount-filter";
 import {
   buildRecordFilterWhere,
-  matchesRecordFilter,
-  matchesRecordImportBatch,
   summarizeRecordGroups,
-  summarizeRecordRows,
   toPrismaTransactionType,
   type RecordListSummary,
   type RecordTypeFilter,
@@ -42,7 +35,6 @@ export type RecordListItem = {
 };
 
 export const RECORDS_PAGE_SIZE = 100;
-const ENCRYPTED_SCAN_BATCH_SIZE = 500;
 
 type ListRecordsInput = {
   householdId: string;
@@ -78,12 +70,6 @@ const recordListSelect = {
   category: { select: { id: true, name: true } },
   actorMember: { select: { id: true, memberName: true, leftAt: true, user: { select: { status: true } } } },
   createdByMember: { select: { id: true, memberName: true, leftAt: true, user: { select: { status: true } } } },
-} satisfies Prisma.TransactionSelect;
-
-const recordListSelectWithSource = {
-  ...recordListSelect,
-  source: true,
-  sourceFingerprint: true,
 } satisfies Prisma.TransactionSelect;
 
 type SelectedTransactionRow = Prisma.TransactionGetPayload<{ select: typeof recordListSelect }>;
@@ -218,24 +204,6 @@ function getRecordOrderBy(sort: RecordSort | undefined) {
   return [{ occurredAt: "desc" as const }, { createdAt: "desc" as const }];
 }
 
-function compareSelectedRows(
-  left: Pick<SelectedTransactionRow, "amountFen" | "occurredAt" | "createdAt">,
-  right: Pick<SelectedTransactionRow, "amountFen" | "occurredAt" | "createdAt">,
-  sort: RecordSort | undefined,
-): number {
-  if (sort === "amount-desc" && left.amountFen !== right.amountFen) {
-    return right.amountFen - left.amountFen;
-  }
-  if (sort === "amount-asc" && left.amountFen !== right.amountFen) {
-    return left.amountFen - right.amountFen;
-  }
-  const occurredDiff = right.occurredAt.getTime() - left.occurredAt.getTime();
-  if (occurredDiff !== 0) {
-    return occurredDiff;
-  }
-  return right.createdAt.getTime() - left.createdAt.getTime();
-}
-
 export async function listRecords({
   householdId,
   currentMemberId,
@@ -317,141 +285,6 @@ export async function queryRecordsPageWithSummary({
   selectedRecordId,
 }: QueryRecordsPageWithSummaryInput): Promise<QueryRecordsPageWithSummaryResult> {
   const offset = (pageNumber - 1) * pageSize;
-
-  if (isEncryptedRequest()) {
-    // Single RepeatableRead snapshot and single decrypt pass for encrypted households.
-    return db.$transaction(async (tx) => {
-      await authorizeLedgerReadScope(tx, { householdId, memberId: currentMemberId }, ledgerId);
-      const householdMembers = await tx.householdMember.findMany({
-        where: { householdId },
-        select: { id: true },
-      });
-      if (!householdMembers.some((member) => member.id === currentMemberId)) {
-        throw new Error("Unauthorized");
-      }
-      const memberIds = selectMemberIds(householdMembers, actorMemberId);
-      const memberIdSet = new Set(memberIds);
-      const matched: SelectedTransactionRow[] = [];
-      let batchActiveCount = 0;
-      let afterId: string | undefined;
-      let byteCount = 0;
-
-      while (true) {
-        if (importBatch) {
-          // Batch mode scans active household rows once so batchActiveCount reflects the whole household.
-          const chunk = await tx.transaction.findMany({
-            where: {
-              householdId,
-              deletedAt: null,
-              ...(afterId ? { id: { gt: afterId } } : {}),
-            },
-            orderBy: { id: "asc" },
-            take: ENCRYPTED_SCAN_BATCH_SIZE,
-            select: recordListSelectWithSource,
-          });
-          byteCount += Buffer.byteLength(JSON.stringify(chunk), "utf8");
-          if (byteCount > MAX_FINANCIAL_SCAN_BYTES) {
-            throw new EncryptionRequestError("ENCRYPTION_BUDGET");
-          }
-          for (const row of chunk) {
-            if (!matchesRecordImportBatch(row, importBatch)) {
-              continue;
-            }
-            batchActiveCount += 1;
-            if (ledgerId && row.ledgerId !== ledgerId) continue;
-            if (!memberIdSet.has(row.actorMember.id)) continue;
-            if (
-              matchesRecordFilter(
-                {
-                  type: row.type,
-                  categoryId: row.categoryId,
-                  amountFen: row.amountFen,
-                  occurredAt: row.occurredAt,
-                  note: row.note,
-                  actorMemberName: row.actorMember.memberName,
-                  source: row.source,
-                  sourceFingerprint: row.sourceFingerprint,
-                },
-                {
-                  rangeBounds,
-                  type,
-                  categoryId,
-                  amountFilter,
-                  search,
-                  searchCategoryIds,
-                  importBatch,
-                },
-              )
-            ) {
-              matched.push(row);
-            }
-          }
-          if (chunk.length < ENCRYPTED_SCAN_BATCH_SIZE) break;
-          afterId = chunk[chunk.length - 1]!.id;
-        } else {
-          const chunk = await tx.transaction.findMany({
-            where: {
-              householdId,
-              deletedAt: null,
-              ...(ledgerId ? { ledgerId } : {}),
-              actorMemberId: { in: memberIds },
-              ...(afterId ? { id: { gt: afterId } } : {}),
-            },
-            orderBy: { id: "asc" },
-            take: ENCRYPTED_SCAN_BATCH_SIZE,
-            select: recordListSelect,
-          });
-          byteCount += Buffer.byteLength(JSON.stringify(chunk), "utf8");
-          if (byteCount > MAX_FINANCIAL_SCAN_BYTES) {
-            throw new EncryptionRequestError("ENCRYPTION_BUDGET");
-          }
-          for (const row of chunk) {
-            if (
-              matchesRecordFilter(
-                {
-                  type: row.type,
-                  categoryId: row.categoryId,
-                  amountFen: row.amountFen,
-                  occurredAt: row.occurredAt,
-                  note: row.note,
-                  actorMemberName: row.actorMember.memberName,
-                },
-                {
-                  rangeBounds,
-                  type,
-                  categoryId,
-                  amountFilter,
-                  search,
-                  searchCategoryIds,
-                },
-              )
-            ) {
-              matched.push(row);
-            }
-          }
-          if (chunk.length < ENCRYPTED_SCAN_BATCH_SIZE) break;
-          afterId = chunk[chunk.length - 1]!.id;
-        }
-      }
-
-      const summary = summarizeRecordRows(matched);
-      matched.sort((left, right) => compareSelectedRows(left, right, sort));
-      const pageWindow = matched.slice(offset, offset + pageSize + 1);
-      const hasNextPage = pageWindow.length > pageSize;
-      const records = pageWindow.slice(0, pageSize).map(mapTransactionToRecordListItem);
-      const selectedRow = selectedRecordId
-        ? matched.find((row) => row.id === selectedRecordId) ?? null
-        : null;
-
-      return {
-        records,
-        hasNextPage,
-        summary,
-        selectedRecord: selectedRow ? mapTransactionToRecordListItem(selectedRow) : null,
-        ...(importBatch ? { batchActiveCount } : {}),
-      };
-    }, financialSnapshotOptions);
-  }
 
   return db.$transaction(async (tx) => {
     await authorizeLedgerReadScope(tx, { householdId, memberId: currentMemberId }, ledgerId);

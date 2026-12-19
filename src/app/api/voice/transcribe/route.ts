@@ -8,10 +8,6 @@ import { z } from "zod";
 import { ProcessingConsentError } from "@/lib/processing/preferences";
 import { admitVoiceRequest, bindVoiceInput, reserveVoiceUpload } from "@/lib/processing/voice-admission";
 import { releaseResourceLease, ResourceBusyError, ResourceExpiredError, type ResourceLease } from "@/lib/resources/admission";
-import { readEncryptionBody } from "@/lib/encryption/body";
-import { extractEncryption, withHouseholdEncryption } from "@/lib/encryption/request";
-import { EncryptionRequestError } from "@/lib/encryption/types";
-import type { AppSessionUser } from "@/auth";
 
 export const runtime = "nodejs";
 
@@ -42,45 +38,6 @@ async function session() {
   catch { throw new VoiceTranscriptionError("unauthorized"); }
 }
 
-async function encryptedMultipart(request: Request, original: AppSessionUser, retain: (lease: ResourceLease) => void) {
-  // Upload occupancy depends only on the authenticated family, not its financial key.
-  const defaultTarget = await resolveHouseholdContext(db, original, { metadataOnly: true });
-  const uploadContext = { householdId: original.householdId, memberId: original.memberId, ledgerId: defaultTarget.ledgerId };
-  const lease = await reserveVoiceUpload(original, uploadContext, { deferCharge: true });
-  retain(lease);
-  const body = await readEncryptionBody(request, MAX_VOICE_AUDIO_BYTES + 16 * 1024, AbortSignal.any([request.signal, lease.signal])).catch((error) => {
-    if (error instanceof EncryptionRequestError && error.code === "ENCRYPTION_BUDGET") throw new VoiceTranscriptionError("audio_too_large");
-    if (error instanceof EncryptionRequestError && error.code === "ENCRYPTION_EXPIRED") throw new VoiceTranscriptionError("timeout");
-    throw error;
-  });
-  const form = await new Response(new Uint8Array(body), { headers: { "Content-Type": request.headers.get("content-type")! } }).formData();
-  for (const key of form.keys()) if (!["audio", "locale", "requestId", "context", "__householdEncryption"].includes(key) || form.getAll(key).length !== 1) throw new VoiceTranscriptionError("invalid_audio");
-  const encryption = extractEncryption(form), file = form.get("audio"), requestId = form.get("requestId");
-  if (!(file instanceof File) || file.size > MAX_VOICE_AUDIO_BYTES || file.type !== "audio/wav") throw new VoiceTranscriptionError(file instanceof File && file.size > MAX_VOICE_AUDIO_BYTES ? "audio_too_large" : "invalid_audio");
-  if (!z.string().uuid().safeParse(requestId).success) throw new VoiceTranscriptionError("context_required");
-  let context;
-  try { context = entryContextSchema.parse(JSON.parse(String(form.get("context")))); }
-  catch { throw new VoiceTranscriptionError("context_required"); }
-  if (context.householdId !== original.householdId || context.memberId !== original.memberId) throw new VoiceTranscriptionError("unauthorized");
-  const audio = new Uint8Array(await file.arrayBuffer()), audioError = validateVoiceWav(audio);
-  if (audioError) throw new VoiceTranscriptionError(audioError);
-  return withHouseholdEncryption(encryption, async (authorized) => {
-    if (authorized.appSessionId !== original.appSessionId || authorized.memberId !== original.memberId) throw new VoiceTranscriptionError("unauthorized");
-    const admitted = await admitVoiceRequest(original, context, String(requestId), audio, lease);
-    const recheck = async () => {
-      const current = await session();
-      if (current.appSessionId !== original.appSessionId || current.memberId !== original.memberId) throw new VoiceTranscriptionError("unauthorized");
-      await resolveHouseholdContext(db, current, { ledgerId: context.ledgerId });
-    };
-    await recheck();
-    const text = await transcribeVoiceAudio(audio, AbortSignal.any([request.signal, lease.signal]));
-    await recheck();
-    if (request.signal.aborted) throw new VoiceTranscriptionError("cancelled");
-    await bindVoiceInput(original, admitted.admissionId, audio, lease, text);
-    return Response.json({ text, voiceAdmissionId: admitted.admissionId }, { headers: { "Cache-Control": "no-store" } });
-  });
-}
-
 export async function POST(request: Request) {
   let lease: ResourceLease | undefined;
   let uploadTimer: ReturnType<typeof setTimeout> | undefined;
@@ -88,11 +45,6 @@ export async function POST(request: Request) {
   try {
     const original = await session();
     assertSameOrigin(request);
-    if (request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data;")) {
-      if (new URL(request.url).search || (request.headers.get("content-encoding") && request.headers.get("content-encoding") !== "identity")) throw new VoiceTranscriptionError("invalid_audio");
-      return await encryptedMultipart(request, original, (value) => { lease = value; });
-    }
-    return await withHouseholdEncryption(undefined, async () => {
     const rawContext = request.headers.get("X-Entry-Context");
     let originalContext;
     try { originalContext = rawContext ? entryContextSchema.parse(JSON.parse(rawContext)) : undefined; }
@@ -137,7 +89,6 @@ export async function POST(request: Request) {
     if (request.signal.aborted) throw new VoiceTranscriptionError("cancelled");
     await bindVoiceInput(original, admitted.admissionId, audio, lease, text);
     return Response.json({ text, voiceAdmissionId: admitted.admissionId }, { headers: { "Cache-Control": "no-store" } });
-    });
   } catch (error) {
     const code = request.signal.aborted ? "cancelled" : uploadTimeout.signal.aborted ? "timeout"
       : error instanceof ProcessingConsentError ? "consent_required" : error instanceof ResourceBusyError ? "rate_limited"

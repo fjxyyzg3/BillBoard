@@ -58,7 +58,7 @@ export type AnyBillReportDto = BillAnalysisReportDto | BillReconciliationReportD
 
 export type BillAnalysisErrorCode =
   | "INVALID" | "CONSENT_REQUIRED" | "BUSY" | "TOO_LARGE" | "NO_DATA"
-  | "NOT_ACCEPTED" | "CONFLICT" | "UNAUTHORIZED" | "ENCRYPTION_CHANGED"
+  | "NOT_ACCEPTED" | "CONFLICT" | "UNAUTHORIZED"
   | "TIMEOUT" | "CANCELLED" | "INTERRUPTED" | "INVALID_RESPONSE" | "UNAVAILABLE";
 
 export type BillAnalysisOutcome = {

@@ -26,7 +26,7 @@ const report: BillAnalysisReportDto = {
 
 describe("bill analysis report presentation", () => {
   it("renders the application provider before any browser identity or outcome has been initialized", () => {
-    const markup = renderToStaticMarkup(<BillAnalysisProvider identity={{ householdId: "household", memberId: "member" }} locale="zh-CN"><BillAnalysisPanel scope={report.scope} locale="zh-CN" /></BillAnalysisProvider>);
+    const markup = renderToStaticMarkup(<BillAnalysisProvider identity={{ accountId: "account", householdId: "household", memberId: "member" }} locale="zh-CN"><BillAnalysisPanel scope={report.scope} locale="zh-CN" /></BillAnalysisProvider>);
     expect(markup).toContain("AI 对账");
     expect(markup).not.toContain("bill-analysis-feedback");
   });

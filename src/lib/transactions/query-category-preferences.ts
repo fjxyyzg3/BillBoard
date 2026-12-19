@@ -3,8 +3,6 @@ import "server-only";
 import { TransactionType } from "@prisma/client";
 import { db } from "@/lib/db";
 import { resolveHouseholdContext } from "@/lib/auth/household-context";
-import { financialSnapshotOptions, readFinancialTransactions } from "@/lib/encryption/financial-queries";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
 import {
   getRecentShanghaiNaturalDayWindow,
   type CategoryUsageStat,
@@ -42,23 +40,6 @@ export async function queryRecentCategoryUsage({
   ledgerId,
   now = new Date(),
 }: QueryRecentCategoryUsageInput): Promise<CategoryUsageStat[]> {
-  if (isEncryptedRequest()) {
-    return db.$transaction(async (tx) => {
-      const context = await resolveHouseholdContext(tx, { householdId, memberId }, { ledgerId });
-      const window = getRecentShanghaiNaturalDayWindow(now, RECENT_USAGE_DAY_COUNT);
-      const rows = await readFinancialTransactions(tx, { householdId, ledgerId: context.ledgerId, actorMemberIds: [memberId] });
-      const usage = new Map<string, CategoryUsageStat>();
-      for (const row of rows) {
-        if (row.occurredAt < window.from || row.occurredAt > window.to) continue;
-        const key = JSON.stringify([row.categoryId, row.type]);
-        const stat = usage.get(key) ?? { categoryId: row.categoryId, type: toPreferenceCategoryType(row.type), count: 0, lastOccurredAt: row.occurredAt };
-        stat.count += 1;
-        if (row.occurredAt > stat.lastOccurredAt) stat.lastOccurredAt = row.occurredAt;
-        usage.set(key, stat);
-      }
-      return [...usage.values()].sort(compareCategoryUsageStats);
-    }, financialSnapshotOptions);
-  }
   const context = await resolveHouseholdContext(db, { householdId, memberId }, { ledgerId });
   const window = getRecentShanghaiNaturalDayWindow(now, RECENT_USAGE_DAY_COUNT);
   const groupedUsage = await db.transaction.groupBy({

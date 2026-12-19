@@ -245,12 +245,11 @@ describe("bill analysis service with PostgreSQL and a real HTTP Agent", () => {
     expect(captures).toHaveLength(1); await expectReleased(f.session);
   });
 
-  it.each(["session", "mode"] as const)("refuses final persistence after the original %s changes at the provider boundary", async (change) => {
+  it("refuses final persistence after the original session is revoked at the provider boundary", async () => {
     const f = await fixture(); await transaction(f); const requestId = randomUUID();
     handler = async (input) => {
       if (input.stage !== "batch") return;
-      if (change === "session") await raw.appSession.update({ where: { id: f.session.appSessionId }, data: { revokedAt: new Date() } });
-      else await raw.householdEncryption.create({ data: { householdId: f.session.householdId, mode: "UNENCRYPTED", revision: 1 } });
+      await raw.appSession.update({ where: { id: f.session.appSessionId }, data: { revokedAt: new Date() } });
     };
     expect((await run(f.session, { requestId })).status).not.toBe("success");
     expect(captures).toHaveLength(1);

@@ -1,4 +1,4 @@
-import { getEncryptionMessages, getMessages } from "../../src/lib/i18n";
+import { getMessages } from "../../src/lib/i18n";
 import { expect, test, type Page } from "./fixtures";
 
 function requireEnv(name: string) {
@@ -40,41 +40,6 @@ test("password mismatches focus and describe the confirmation field until edited
   await expect(confirmation).not.toHaveAttribute("aria-invalid", "true");
   await expect(confirmation).not.toHaveAttribute("aria-describedby");
   await expect(form.getByRole("alert")).toHaveCount(0);
-});
-
-test("device cleanup defaults to cancellation and removes synthetic drafts only after confirmation", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await login(page);
-  await page.goto("/account/household");
-  const settings = page.getByTestId("household-encryption-settings");
-  await expect(settings).toBeVisible();
-  await expect(settings).not.toHaveAttribute("data-desktop-update-blocked", "true");
-  const labels = getEncryptionMessages("zh-CN");
-  const trigger = settings.getByRole("button", { name: labels.forget, exact: true });
-  const keys = ["billboard:transaction-draft:ui-review", "billboard:natural-language-ui-review", "billboard:voice-ui-review"];
-  const draft = "synthetic-ui-review-draft";
-  await page.evaluate(({ keys, draft }) => {
-    for (const storage of [sessionStorage, localStorage]) for (const key of keys) storage.setItem(key, draft);
-  }, { keys, draft });
-  const readDrafts = () => page.evaluate((keys) => [sessionStorage, localStorage].flatMap((storage) => keys.map((key) => storage.getItem(key))), keys);
-
-  await trigger.click();
-  const dialog = page.getByRole("dialog", { name: labels.forgetTitle, exact: true });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(labels.forgetHelp, { exact: true })).toBeVisible();
-  const cancel = dialog.locator("footer").getByRole("button", { name: labels.cancel, exact: true });
-  await expect(cancel).toBeFocused();
-  await cancel.click();
-  await expect(dialog).toBeHidden();
-  await expect(trigger).toBeFocused();
-  expect(await readDrafts()).toEqual(Array(6).fill(draft));
-
-  await trigger.click();
-  await dialog.getByRole("button", { name: labels.forgetConfirm, exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await expect.poll(readDrafts).toEqual(Array(6).fill(null));
-  await expect(page).toHaveURL(/\/account\/household$/);
 });
 
 test("long household names fit the heading and closure confirmation on a narrow screen", async ({ page }) => {

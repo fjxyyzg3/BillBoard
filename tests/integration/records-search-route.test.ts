@@ -14,10 +14,6 @@ const { requireAppSessionMock } = vi.hoisted(() => ({
 vi.mock("@/lib/auth/session", () => ({
   requireAppSession: requireAppSessionMock,
 }));
-vi.mock("@/lib/encryption/request", async (original) => ({
-  ...await original<typeof import("@/lib/encryption/request")>(),
-  withHouseholdEncryption: async (_input: unknown, work: (session: unknown) => Promise<unknown>) => work(await requireAppSessionMock()),
-}));
 
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/db", () => ({ db: {
@@ -232,5 +228,32 @@ describe("record search route", () => {
 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/login");
+  });
+
+  it("maps oversized, aborted and missing search bodies to 413, 408 and 400 without encryption errors", async () => {
+    const { POST } = await import("@/app/(app)/records/search/route");
+
+    const oversized = await POST(new Request("https://billboard.test/records/search", {
+      method: "POST",
+      body: new URLSearchParams({ returnTo: "/records?mode=month", search: "x".repeat(17 * 1024) }),
+    }));
+    expect(oversized.status).toBe(413);
+    expect(await oversized.text()).toBe("");
+
+    const missingBody = await POST(new Request("https://billboard.test/records/search", {
+      method: "POST",
+    }));
+    expect(missingBody.status).toBe(400);
+    expect(await missingBody.text()).toBe("");
+
+    const abortController = new AbortController();
+    abortController.abort();
+    const aborted = await POST(new Request("https://billboard.test/records/search", {
+      method: "POST",
+      body: new URLSearchParams({ returnTo: "/records?mode=month", search: "coffee" }),
+      signal: abortController.signal,
+    }));
+    expect(aborted.status).toBe(408);
+    expect(await aborted.text()).toBe("");
   });
 });

@@ -142,12 +142,6 @@ vi.mock("@/lib/auth/session", () => ({
   requireAppSession: requireAppSessionMock,
 }));
 
-vi.mock("@/lib/encryption/request", () => ({
-  getHouseholdEncryptionStatus: async () => ({ mode: "UNENCRYPTED", revision: 0, generation: null, keyVersion: 0, isOwner: true, operation: null }),
-  withHouseholdEncryption: async (_input: unknown, work: () => Promise<unknown>) => work(),
-  extractEncryption: (formData: FormData) => { formData.delete("__householdEncryption"); return undefined; },
-}));
-
 vi.mock("@/lib/auth/household-context", () => ({
   resolveHouseholdContext: resolveHouseholdContextMock,
 }));

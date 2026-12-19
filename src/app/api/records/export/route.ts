@@ -1,8 +1,6 @@
 import { requireAppSession } from "@/lib/auth/session";
 import { parseRecordExportInput, RecordExportError, type RecordExportErrorCode } from "@/lib/exports/input";
 import { generateRecordExport, recordExportError } from "@/lib/exports/service";
-import { parseEncryptionInput } from "@/lib/encryption/request";
-import { withHouseholdEncryptionResponse } from "@/lib/encryption/response";
 
 export const runtime = "nodejs";
 
@@ -58,9 +56,7 @@ async function readInput(request: Request) {
     if (signal.aborted) throw new RecordExportError(request.signal.aborted ? "cancelled" : "timeout");
     try {
       const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      const encryption = parseEncryptionInput(parsed.encryption);
-      delete parsed.encryption;
-      return { input: parseRecordExportInput(parsed), encryption };
+      return parseRecordExportInput(parsed);
     }
     catch { throw new RecordExportError("invalid_input"); }
   } finally {
@@ -80,19 +76,16 @@ export async function POST(request: Request) {
   try {
     const original = await session();
     assertSameOrigin(request);
-    const { input, encryption } = await readInput(request);
-    return await withHouseholdEncryptionResponse(encryption, async (authorized) => {
-      if (authorized.appSessionId !== original.appSessionId || authorized.memberId !== original.memberId) throw new RecordExportError("unauthorized");
-      artifact = await generateRecordExport(original, input, { signal: request.signal });
-      const current = await session();
-      const download = await artifact.claim(current);
-      return new Response(download.body, { headers: {
+    const input = await readInput(request);
+    artifact = await generateRecordExport(original, input, { signal: request.signal });
+    const current = await session();
+    const download = await artifact.claim(current);
+    return new Response(download.body, { headers: {
       ...privateHeaders,
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Content-Disposition": `attachment; filename="${artifact.filename}"`,
       "Content-Length": String(download.byteLength),
-      } });
-    });
+    } });
   } catch (error) {
     await artifact?.dispose().catch(() => undefined);
     const mapped = request.signal.aborted ? new RecordExportError("cancelled") : recordExportError(error);

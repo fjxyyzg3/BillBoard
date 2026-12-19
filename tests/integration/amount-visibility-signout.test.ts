@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "@prisma/client";
-import { createHouseholdCode, createKeyRing, encodeHouseholdCode, sealKeyRing } from "@/lib/encryption/crypto";
-import { runEncryptionContext } from "@/lib/encryption/request-context";
 import { AMOUNT_VISIBILITY_COOKIE, serializeAmountVisibilityCookie } from "@/lib/privacy/amount-visibility";
 import { deriveAmountVisibilityScope } from "@/lib/privacy/amount-visibility-server";
 
@@ -18,10 +18,23 @@ const state = vi.hoisted(() => ({
     | undefined,
   cookieMap: new Map<string, string>(),
   deletedCookies: [] as string[],
+  capturedShellProps: undefined as Record<string, unknown> | undefined,
 }));
 
 vi.mock("@/auth", () => ({
+  auth: vi.fn(async () => (state.session ? { user: state.session } : null)),
   signOut: vi.fn(async () => undefined),
+}));
+vi.mock("@/components/app-shell", () => ({
+  AppShell: (props: Record<string, unknown>) => {
+    state.capturedShellProps = props;
+    return createElement("div", { "data-testid": "app-shell" });
+  },
+}));
+vi.mock("next/navigation", () => ({
+  redirect: vi.fn((path: string) => {
+    throw new Error(`REDIRECT:${path}`);
+  }),
 }));
 vi.mock("@/lib/auth/session", () => ({
   requireAppSession: vi.fn(async () => {
@@ -57,14 +70,14 @@ vi.mock("@/lib/i18n-server", () => ({
 
 let db: typeof import("@/lib/db").db;
 let signOutCurrentAccount: typeof import("@/lib/auth/sign-out").signOutCurrentAccount;
-let viewPOST: typeof import("@/app/api/household/view/route").POST;
+let AppLayout: typeof import("@/app/(app)/layout").default;
 const householdIds: string[] = [];
 const userIds: string[] = [];
 
 beforeAll(async () => {
   ({ db } = await import("@/lib/db"));
   ({ signOutCurrentAccount } = await import("@/lib/auth/sign-out"));
-  ({ POST: viewPOST } = await import("@/app/api/household/view/route"));
+  ({ default: AppLayout } = await import("@/app/(app)/layout"));
 });
 
 afterAll(async () => {
@@ -77,8 +90,8 @@ afterAll(async () => {
   }
 });
 
-describe("amount visibility sign-out and encrypted shell propagation", () => {
-  it("propagates initialAmountHidden through /api/household/view without exposing appSessionId and clears cookie on sign-out", async () => {
+describe("amount visibility sign-out and shell propagation", () => {
+  it("propagates initialAmountHidden through AppLayout without exposing appSessionId and clears cookie on sign-out", async () => {
     const raw = new PrismaClient();
     const user = await raw.user.create({
       data: { email: `vis-${randomUUID()}@example.test`, displayName: "Vis User", passwordHash: "not-used" },
@@ -105,33 +118,7 @@ describe("amount visibility sign-out and encrypted shell propagation", () => {
       role: "OWNER",
     };
 
-    const code = createHouseholdCode(household.id);
-    const ring = createKeyRing(code);
-    await raw.householdEncryption.create({
-      data: {
-        householdId: household.id,
-        mode: "ENCRYPTED",
-        revision: 1,
-        generation: ring.generation,
-        keyVersion: ring.currentKeyVersion,
-        sealedKeyRing: await sealKeyRing(code, ring),
-      },
-    });
-    await runEncryptionContext(
-      {
-        session: state.session,
-        mode: "ENCRYPTED",
-        configMode: "ENCRYPTED",
-        revision: 1,
-        ring: structuredClone(ring),
-        expiresAt: Date.now() + 180_000,
-        disposed: false,
-        readOnly: false,
-      },
-      async () => {
-        await db.ledger.create({ data: { householdId: household.id, name: "Default", isDefault: true } });
-      },
-    );
+    await db.ledger.create({ data: { householdId: household.id, name: "Default", isDefault: true } });
     await raw.$disconnect();
 
     const scope = deriveAmountVisibilityScope({
@@ -140,29 +127,17 @@ describe("amount visibility sign-out and encrypted shell propagation", () => {
       appSessionId: appSession.id,
     });
     state.cookieMap.set(AMOUNT_VISIBILITY_COOKIE, serializeAmountVisibilityCookie(scope, true));
+    state.capturedShellProps = undefined;
 
-    const response = await viewPOST(
-      new Request("http://localhost:2500/api/household/view", {
-        method: "POST",
-        headers: {
-          origin: "http://localhost:2500",
-          "content-type": "application/json",
-          "sec-fetch-site": "same-origin",
-        },
-        body: JSON.stringify({
-          page: "records",
-          search: "",
-          encryption: { code: encodeHouseholdCode(code), revision: 1 },
-        }),
-      }),
-    );
+    const element = await AppLayout({ children: null });
+    renderToStaticMarkup(element as ReactElement);
 
-    expect(response.status).toBe(200);
-    const text = await response.text();
-    expect(text).not.toContain(appSession.id);
-    const payload = JSON.parse(text) as { shell: { initialAmountHidden: boolean; amountVisibilityScope: string } };
-    expect(payload.shell.initialAmountHidden).toBe(true);
-    expect(payload.shell.amountVisibilityScope).toBe(scope);
+    expect(state.capturedShellProps).toBeDefined();
+    expect(JSON.stringify(state.capturedShellProps)).not.toContain(appSession.id);
+    expect(state.capturedShellProps).toMatchObject({
+      initialAmountHidden: true,
+      amountVisibilityScope: scope,
+    });
 
     // Sign out clears bb_amount_hidden cookie.
     await signOutCurrentAccount({ redirectTo: "/login" });

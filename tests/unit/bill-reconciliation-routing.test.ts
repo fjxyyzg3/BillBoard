@@ -6,11 +6,9 @@ vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("@/lib/auth/session", () => ({ requireAppSession: async () => ({
   id: "account", memberId: "member", householdId: "household", appSessionId: "session",
 }) }));
-vi.mock("@/lib/encryption/request", () => ({ parseEncryptionInput: () => undefined, withHouseholdEncryption: vi.fn() }));
 vi.mock("@/lib/i18n-server", () => ({ getServerLocale: async () => "zh-CN" }));
 vi.mock("@/lib/reports/bill-analysis-service", () => ({ billAnalysisErrorCode: () => "UNAVAILABLE" }));
 vi.mock("@/lib/reports/bill-analysis-runtime", () => ({ submitBillAnalysisTask: (...args: unknown[]) => state.submit(...args as []) }));
-vi.mock("@/lib/reports/bill-analysis-task-context", () => ({ createBillAnalysisTaskContext: async () => ({}) }));
 vi.mock("@/lib/reports/bill-analysis-store", () => ({
   queryBillAnalysisRequest: vi.fn(), cancelBillAnalysisRequest: vi.fn(), readBillAnalysisReport: vi.fn(),
   listBillAnalysisReports: vi.fn(), listBillAnalysisEntries: vi.fn(), BillAnalysisStoreError: class extends Error {},

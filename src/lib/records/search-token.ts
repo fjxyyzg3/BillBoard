@@ -2,7 +2,6 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
-  hkdfSync,
   randomBytes,
 } from "node:crypto";
 import { isRecordAmountFilter, type RecordAmountFilter } from "@/lib/records/amount-filter";
@@ -10,7 +9,6 @@ import { MAX_RECORD_SEARCH_LENGTH } from "@/lib/records/filter";
 import { z } from "zod";
 import type { EntryContext } from "@/lib/transactions/entry-context";
 import type { LedgerScope } from "@/lib/ledgers/selection";
-import { getEncryptionContext } from "@/lib/encryption/request-context";
 
 const TOKEN_VERSION = "v3";
 const IV_LENGTH = 12;
@@ -45,15 +43,7 @@ type RecordFilterTokenPayload = {
   amount?: RecordAmountFilter;
 };
 
-function getTokenKey(context: RecordReadContext, purpose: string) {
-  const request = getEncryptionContext();
-  if (request?.mode === "ENCRYPTED") {
-    const ring = request.ring;
-    if (!ring || ring.householdId !== context.householdId || request.session.memberId !== context.memberId) throw new Error("Household is locked");
-    const key = ring.keys.find((key) => key.generation === ring.generation && key.keyVersion === ring.currentKeyVersion);
-    if (!key) throw new Error("Household is locked");
-    return Buffer.from(hkdfSync("sha256", Buffer.from(key.secret, "base64url"), Buffer.from(`billboard-filter:${context.householdId}:${ring.generation}:${ring.currentKeyVersion}:${request.revision}`), Buffer.from(purpose), 32));
-  }
+function getTokenKey() {
   const secret = process.env.AUTH_SECRET;
 
   if (!secret) {
@@ -66,9 +56,7 @@ function getTokenKey(context: RecordReadContext, purpose: string) {
 function getAdditionalAuthenticatedData(context: RecordReadContext, purpose: string) {
   const scope = [context.householdId, context.memberId, context.scope.kind,
     ...(context.scope.kind === "ledger" ? [context.scope.ledgerId] : [])].map(encodeURIComponent).join(":");
-  const request = getEncryptionContext();
-  const version = request?.mode === "ENCRYPTED" ? `v4:${request.revision}` : TOKEN_VERSION;
-  return Buffer.from(`${purpose}:${version}:${scope}`, "utf8");
+  return Buffer.from(`${purpose}:${TOKEN_VERSION}:${scope}`, "utf8");
 }
 
 function encode(value: Buffer) {
@@ -77,14 +65,14 @@ function encode(value: Buffer) {
 
 function createToken(payload: RecordFilterTokenPayload, purpose: string): string {
   const iv = randomBytes(IV_LENGTH);
-  const cipher = createCipheriv("aes-256-gcm", getTokenKey(payload.context, purpose), iv);
+  const cipher = createCipheriv("aes-256-gcm", getTokenKey(), iv);
   cipher.setAAD(getAdditionalAuthenticatedData(payload.context, purpose));
   const encrypted = Buffer.concat([
     cipher.update(JSON.stringify(payload)),
     cipher.final(),
   ]);
 
-  return [getEncryptionContext()?.mode === "ENCRYPTED" ? "v4" : TOKEN_VERSION, encode(iv), encode(cipher.getAuthTag()), encode(encrypted)].join(".");
+  return [TOKEN_VERSION, encode(iv), encode(cipher.getAuthTag()), encode(encrypted)].join(".");
 }
 
 function decodeToken(
@@ -99,7 +87,7 @@ function decodeToken(
 
   const parts = token.split(".");
 
-  if (parts.length !== 4 || parts[0] !== (getEncryptionContext()?.mode === "ENCRYPTED" ? "v4" : TOKEN_VERSION)) {
+  if (parts.length !== 4 || parts[0] !== TOKEN_VERSION) {
     return undefined;
   }
 
@@ -112,7 +100,7 @@ function decodeToken(
       return undefined;
     }
 
-    const decipher = createDecipheriv("aes-256-gcm", getTokenKey(normalizedContext, purpose), iv);
+    const decipher = createDecipheriv("aes-256-gcm", getTokenKey(), iv);
     decipher.setAAD(getAdditionalAuthenticatedData(normalizedContext, purpose));
     decipher.setAuthTag(authTag);
     const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);

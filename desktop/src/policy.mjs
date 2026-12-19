@@ -36,9 +36,8 @@ export function isTrustedSender(event, contents, origin) {
 
 export function allowedPermission(permission, details, origin) {
   if (details?.isMainFrame !== true || !isTrustedUrl(details.requestingUrl, origin)) return false;
-  if (permission === "clipboard-sanitized-write") return true;
   return permission === "media" && Array.isArray(details.mediaTypes) && details.mediaTypes.length > 0
-    && details.mediaTypes.every(type => type === "audio" || type === "video");
+    && details.mediaTypes.every(type => type === "audio");
 }
 
 export function validateRuntimeConfig(value) {
@@ -60,6 +59,6 @@ export function validateRuntimeConfig(value) {
 export function safeDownloadName(value) {
   if (typeof value !== "string" || !value || value.length > 200 || /[\u0000-\u001f\u007f<>:"/\\|?*]/.test(value)
     || value !== value.trim() || /[. ]$/.test(value) || /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)/i.test(value)
-    || !/\.(?:xlsx|json|txt)$/i.test(value)) return null;
+    || !/\.xlsx$/i.test(value)) return null;
   return value;
 }

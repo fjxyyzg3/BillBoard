@@ -50,7 +50,7 @@ WAV 写入 `os.tmpdir()/billboard-voice` 下的进程私有目录；Linux 生产
 
 Next.js 开发配置忽略音频 URL 的请求日志，并关闭 Server Function 参数日志；生产默认不记录 incoming requests。应用错误使用固定信息，音频、能力 token、原文和供应商原始响应不进入日志。远端 `3000` 访问限制应按转发服务实际来源核验并最小化，本地应用端口仍只发布 loopback。
 
-公网录音需要 HTTPS、安全上下文及浏览器授权；应用通过 `Permissions-Policy` 为同源页面设置 `camera=(self)`、`microphone=(self)`，禁用 geolocation、payment、usb，前置转发服务不得覆盖为麦克风禁用。应用全站提供 CSP、禁止嵌入的 `X-Frame-Options: DENY` 及仅约束当前 HTTPS 主机的 HSTS；页面脚本使用每次响应的随机 nonce，连接保持同源，原 AudioWorklet 仍可加载。实际入口与浏览器兼容验证按[网络检查清单](../runbooks/home-network-checklist.md#ingress-and-routing)执行，不能以可选 nginx 示例代替。转写的 2 MiB 限制由端点独立执行，不能用它收紧原有账单导入上传范围。
+公网录音需要 HTTPS、安全上下文及浏览器授权；应用通过 `Permissions-Policy` 为同源页面设置 `camera=()`、`microphone=(self)`，禁用 geolocation、payment、usb，前置转发服务不得覆盖为麦克风禁用。应用全站提供 CSP、禁止嵌入的 `X-Frame-Options: DENY` 及仅约束当前 HTTPS 主机的 HSTS；页面脚本使用每次响应的随机 nonce，连接保持同源，原 AudioWorklet 仍可加载。实际入口与浏览器兼容验证按[网络检查清单](../runbooks/home-network-checklist.md#ingress-and-routing)执行，不能以可选 nginx 示例代替。转写的 2 MiB 限制由端点独立执行，不能用它收紧原有账单导入上传范围。
 
 ## 一次提交与恢复
 

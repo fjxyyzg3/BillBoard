@@ -5,10 +5,6 @@ import {
   type Prisma,
   TransactionType,
 } from "@prisma/client";
-import { Buffer } from "node:buffer";
-import { MAX_FINANCIAL_SCAN_BYTES, scanImportTransactions } from "@/lib/encryption/financial-queries";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
-import { EncryptionRequestError } from "@/lib/encryption/types";
 
 import {
   CMB_FULLY_REFUNDED,
@@ -73,60 +69,6 @@ function matchesClaim(row: CmbHistoryRow, claim: RefundClaim, refunds: ReadonlyS
     claim.refundSourceFingerprints.every((value) => refunds.has(value));
 }
 
-async function loadEncryptedHistory(
-  client: HistoryClient,
-  householdId: string,
-  fingerprints: Set<string>,
-  transactions: Map<string, { amountFen: number; type: TransactionType }>,
-  claims: Map<string, RefundClaim>,
-) {
-  if (fingerprints.size === 0) return;
-  for await (const transaction of scanImportTransactions(client, { householdId })) {
-    if (transaction.source === CMB_SOURCE && transaction.sourceFingerprint && fingerprints.has(transaction.sourceFingerprint)) {
-      transactions.set(transaction.sourceFingerprint, transaction);
-    }
-  }
-  let afterDraftId: string | undefined;
-  let byteCount = 0;
-  while (true) {
-    const drafts = await client.importDraft.findMany({
-      where: { householdId, status: ImportDraftStatus.COMPLETED, ...(afterDraftId ? { id: { gt: afterDraftId } } : {}) },
-      orderBy: { id: "asc" }, take: 500, select: { id: true, source: true },
-    });
-    byteCount += Buffer.byteLength(JSON.stringify(drafts), "utf8");
-    if (byteCount > MAX_FINANCIAL_SCAN_BYTES) throw new EncryptionRequestError("ENCRYPTION_BUDGET");
-    const draftIds = drafts.filter((draft) => draft.source === CMB_SOURCE).map((draft) => draft.id);
-    if (draftIds.length > 0) {
-      let afterRowId: string | undefined;
-      while (true) {
-        const rows = await client.importDraftRow.findMany({
-          where: {
-            draftId: { in: draftIds }, ...(afterRowId ? { id: { gt: afterRowId } } : {}),
-            OR: [
-              { status: { in: [ImportDraftRowStatus.READY, ImportDraftRowStatus.POSSIBLE_DUPLICATE] }, userDecision: ImportRowDecision.KEEP },
-              { status: ImportDraftRowStatus.USER_SKIPPED, userDecision: ImportRowDecision.SKIP },
-            ],
-          },
-          orderBy: { id: "asc" }, take: 500,
-          select: { id: true, amountFen: true, refundOriginalAmountFen: true, refundSourceFingerprints: true, skipReason: true, sourceFingerprint: true, status: true },
-        });
-        byteCount += Buffer.byteLength(JSON.stringify(rows), "utf8");
-        if (byteCount > MAX_FINANCIAL_SCAN_BYTES) throw new EncryptionRequestError("ENCRYPTION_BUDGET");
-        for (const row of rows) {
-          if (row.refundOriginalAmountFen === null || row.refundSourceFingerprints.length === 0 ||
-            (row.status === ImportDraftRowStatus.USER_SKIPPED && row.skipReason !== CMB_FULLY_REFUNDED) ||
-            (!row.sourceFingerprint || !fingerprints.has(row.sourceFingerprint)) && !row.refundSourceFingerprints.some((value) => fingerprints.has(value))) continue;
-          claims.set(row.id, row);
-        }
-        if (rows.length < 500) break;
-        afterRowId = rows[rows.length - 1].id;
-      }
-    }
-    if (drafts.length < 500) return;
-    afterDraftId = drafts[drafts.length - 1].id;
-  }
-}
-
 // Completed refund drafts are durable consumption records, including full refunds
 // that never created a transaction. Soft-deleted transactions still participate.
 export async function classifyCmbRefundHistory(
@@ -141,8 +83,7 @@ export async function classifyCmbRefundHistory(
   const transactions = new Map<string, { amountFen: number; type: TransactionType }>();
   const claims = new Map<string, RefundClaim>();
 
-  if (isEncryptedRequest()) await loadEncryptedHistory(client, householdId, new Set(fingerprints), transactions, claims);
-  else for (let offset = 0; offset < fingerprints.length; offset += 500) {
+  for (let offset = 0; offset < fingerprints.length; offset += 500) {
     const chunk = fingerprints.slice(offset, offset + 500);
     const [transactionRows, claimRows] = await Promise.all([
       client.transaction.findMany({

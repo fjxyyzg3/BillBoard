@@ -1,10 +1,7 @@
 import { BillAnalysisRequestStatus, Prisma, type BillAnalysisReport, type BillAnalysisRequest } from "@prisma/client";
 import { z } from "zod";
 import { resolveHouseholdContext, type HouseholdSession } from "@/lib/auth/household-context";
-import { db, physicalDb } from "@/lib/db";
-import { encryptionDatabase } from "@/lib/encryption/database";
-import { getEncryptionContext } from "@/lib/encryption/request-context";
-import { EncryptionRequestError } from "@/lib/encryption/types";
+import { db } from "@/lib/db";
 import { getMemberDisplayName, getMessages, type Locale } from "@/lib/i18n";
 import { requireProcessingConsent } from "@/lib/processing/preferences";
 import { authorizeMemberReadScope } from "@/lib/records/member-filter";
@@ -35,7 +32,7 @@ const progressSchema = z.object({ phase: z.enum(["preparing", "analyzing", "wait
 const purposeSchema = z.enum(["analysis", "reconciliation"]);
 const definitionSchema = z.object({ scope: scopeSchema, locale: localeSchema, range: dateRangeSchema.optional(), snapshotAt: z.string().datetime().optional(), inputHash: z.string().regex(/^[0-9a-f]{64}$/).optional(), progress: progressSchema.optional(), purpose: purposeSchema.optional(), version: z.literal(1).optional() }).strict();
 const reportDefinitionSchema = z.object({ scope: scopeSchema, purpose: purposeSchema.optional(), version: z.literal(1).optional() }).strict();
-const errors = new Set<BillAnalysisErrorCode>(["INVALID", "CONSENT_REQUIRED", "BUSY", "TOO_LARGE", "NO_DATA", "NOT_ACCEPTED", "CONFLICT", "UNAUTHORIZED", "ENCRYPTION_CHANGED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "INVALID_RESPONSE", "UNAVAILABLE"]);
+const errors = new Set<BillAnalysisErrorCode>(["INVALID", "CONSENT_REQUIRED", "BUSY", "TOO_LARGE", "NO_DATA", "NOT_ACCEPTED", "CONFLICT", "UNAUTHORIZED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "INVALID_RESPONSE", "UNAVAILABLE"]);
 
 export class BillAnalysisStoreError extends Error {
   constructor(readonly code: BillAnalysisErrorCode) { super(code === "UNAUTHORIZED" ? "Unauthorized" : code); }
@@ -52,19 +49,10 @@ async function lockRequest(tx: Tx, session: BillAnalysisSession, requestId: stri
 
 async function authorize(tx: Tx, session: BillAnalysisSession, writing = false) {
   if (!session.id || !session.appSessionId) throw new BillAnalysisStoreError("UNAUTHORIZED");
-  await resolveHouseholdContext(tx, session, { lock: writing, metadataOnly: true });
+  await resolveHouseholdContext(tx, session, { lock: writing });
   const [{ now }] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
   if (!await tx.appSession.findFirst({ where: { id: session.appSessionId, userId: session.id, memberId: session.memberId, revokedAt: null, expiresAt: { gt: new Date(Math.max(now.getTime(), Date.now())) } }, select: { id: true } })) throw new BillAnalysisStoreError("UNAUTHORIZED");
   return now;
-}
-
-async function mode(tx: Tx, session: BillAnalysisSession) {
-  const config = await tx.householdEncryption.findUnique({ where: { householdId: session.householdId }, select: { mode: true, revision: true, activeOperationId: true } });
-  const context = getEncryptionContext();
-  const value = { configMode: config?.mode ?? "UNENCRYPTED", modeRevision: config?.revision ?? 0 };
-  if (context && (context.session.appSessionId !== session.appSessionId || context.revision !== value.modeRevision || context.configMode !== value.configMode)) throw new EncryptionRequestError("ENCRYPTION_CHANGED");
-  if (config?.activeOperationId || !["UNENCRYPTED", "ENCRYPTED"].includes(value.configMode) || context?.readOnly) throw new EncryptionRequestError("ENCRYPTION_BUSY");
-  return value;
 }
 
 async function authorizeScope(tx: Tx, session: BillAnalysisSession, scope: BillAnalysisScope) {
@@ -114,7 +102,6 @@ export async function claimBillAnalysisRequest(session: BillAnalysisSession, inp
       if (definition.success && (!sameScope(definition.data.scope, input.scope) || definition.data.locale !== input.locale || (definition.data.purpose ?? "analysis") !== purpose)) return { result: { requestId: input.requestId, status: "error", error: "CONFLICT" }, created: false };
       return { result: await outcome(tx, existing), created: false };
     }
-    const protection = await mode(tx, session);
     await authorizeScope(tx, session, input.scope);
     await requireProcessingConsent(tx, session, { ai: true });
     const lease = await acquire(tx);
@@ -124,7 +111,7 @@ export async function claimBillAnalysisRequest(session: BillAnalysisSession, inp
     let report = reports.find((candidate) => { const parsed = reportDefinitionSchema.safeParse(candidate.definition); return parsed.success && sameScope(parsed.data.scope, input.scope) && (parsed.data.purpose ?? "analysis") === purpose; });
     if (report?.activeRequestId) throw new BillAnalysisStoreError("BUSY");
     if (!report) report = await tx.billAnalysisReport.create({ data: { householdId: session.householdId, createdByMemberId: session.memberId, definition: json({ scope: input.scope, ...tag }) }, select: { id: true, definition: true, activeRequestId: true } });
-    const created = await tx.billAnalysisRequest.create({ data: { ...key, originalAppSessionId: session.appSessionId, status: "PREPARING", ...protection,
+    const created = await tx.billAnalysisRequest.create({ data: { ...key, originalAppSessionId: session.appSessionId, status: "PREPARING",
       reportId: report.id, definition: json({ scope: input.scope, locale: input.locale, ...tag, progress: { phase: "preparing", completedBatches: 0, totalBatches: 0 } }), leaseToken: lease.token,
       deadlineAt: new Date(Math.min(input.deadlineAt.getTime(), lease.expiresAt.getTime())),
       ownerId: input.owner.id, ownerRuntime: input.owner.runtime, ownerPid: input.owner.pid, ownerStartedAt: input.owner.startedAt,
@@ -140,8 +127,7 @@ export async function queryBillAnalysisRequest(session: BillAnalysisSession, req
     const key = await lockRequest(tx, session, requestId);
     const existing = await tx.billAnalysisRequest.findUnique({ where: { householdId_createdByMemberId_clientRequestId: key } });
     if (existing) { assertOriginal(existing, session); return outcome(tx, existing); }
-    const protection = await mode(tx, session);
-    const closed = await tx.billAnalysisRequest.create({ data: { ...key, originalAppSessionId: session.appSessionId, status: "FAILED", errorCode: "NOT_ACCEPTED", ...protection } });
+    const closed = await tx.billAnalysisRequest.create({ data: { ...key, originalAppSessionId: session.appSessionId, status: "FAILED", errorCode: "NOT_ACCEPTED" } });
     return outcome(tx, closed);
   }, options);
 }
@@ -151,8 +137,6 @@ async function running(tx: Tx, session: BillAnalysisSession, requestId: string, 
   const key = await lockRequest(tx, session, requestId);
   const row = await tx.billAnalysisRequest.findUniqueOrThrow({ where: { householdId_createdByMemberId_clientRequestId: key } });
   assertOriginal(row, session);
-  const protection = await mode(tx, session);
-  if (protection.modeRevision !== row.modeRevision || protection.configMode !== row.configMode) throw new EncryptionRequestError("ENCRYPTION_CHANGED");
   if (row.leaseToken !== lease.token || lease.householdId !== session.householdId || lease.memberId !== session.memberId) throw new BillAnalysisStoreError("UNAUTHORIZED");
   await assertResourceLease(tx, lease);
   if (!allowed.includes(row.status)) throw new BillAnalysisStoreError(row.status === "STOPPING" ? "CANCELLED" : "CONFLICT");
@@ -201,13 +185,11 @@ export async function cancelBillAnalysisRequest(session: BillAnalysisSession, re
     const key = await lockRequest(tx, session, requestId);
     const row = await tx.billAnalysisRequest.findUnique({ where: { householdId_createdByMemberId_clientRequestId: key } });
     if (!row) {
-      const protection = await mode(tx, session);
-      const closed = await tx.billAnalysisRequest.create({ data: { ...key, originalAppSessionId: session.appSessionId, status: "FAILED", errorCode: "NOT_ACCEPTED", ...protection } });
+      const closed = await tx.billAnalysisRequest.create({ data: { ...key, originalAppSessionId: session.appSessionId, status: "FAILED", errorCode: "NOT_ACCEPTED" } });
       return outcome(tx, closed);
     }
     assertOriginal(row, session);
     if (!activeStatuses.includes(row.status)) return outcome(tx, row);
-    await mode(tx, session);
     const stopped = row.status === "STOPPING" ? row : await tx.billAnalysisRequest.update({ where: { id: row.id }, data: { status: "STOPPING" } });
     return outcome(tx, stopped);
   }, options);
@@ -267,8 +249,6 @@ export async function failBillAnalysisRequest(session: BillAnalysisSession, requ
     const row = await tx.billAnalysisRequest.findUniqueOrThrow({ where: { householdId_createdByMemberId_clientRequestId: key } });
     assertOriginal(row, session);
     if (!activeStatuses.includes(row.status)) return outcome(tx, row);
-    const protection = await mode(tx, session);
-    if (protection.modeRevision !== row.modeRevision || protection.configMode !== row.configMode) throw new EncryptionRequestError("ENCRYPTION_CHANGED");
     const failed = await tx.billAnalysisRequest.update({ where: { id: row.id }, data: { status: "FAILED", errorCode } });
     if (row.reportId) await tx.billAnalysisReport.updateMany({ where: { id: row.reportId, householdId: session.householdId, activeRequestId: row.id }, data: { activeRequestId: null } });
     return outcome(tx, failed);
@@ -336,19 +316,17 @@ export async function listBillAnalysisEntries(session: BillAnalysisSession, curs
     try { const parsed = z.object({ id: z.string().min(1).max(128), updatedAt: z.string().datetime() }).strict().parse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"))); boundary = { id: parsed.id, updatedAt: new Date(parsed.updatedAt) }; }
     catch { throw new BillAnalysisStoreError("INVALID"); }
   }
-  return physicalDb.$transaction(async (metadata) => {
-    const tx = encryptionDatabase(metadata, true);
+  return db.$transaction(async (tx) => {
     await authorize(tx, session);
-    // Select unprotected routing metadata before decrypting only the bounded page and active slot.
     const [page, activeSlot, labels] = await Promise.all([
-      metadata.billAnalysisReport.findMany({ where: { householdId: session.householdId, ...(boundary ? { OR: [{ updatedAt: { lt: boundary.updatedAt } }, { updatedAt: boundary.updatedAt, id: { lt: boundary.id } }] } : {}) }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 21, select: { id: true, updatedAt: true, activeRequestId: true } }),
-      metadata.billAnalysisReport.findFirst({ where: { householdId: session.householdId, activeRequestId: { not: null } }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], select: { id: true, updatedAt: true, activeRequestId: true } }),
+      tx.billAnalysisReport.findMany({ where: { householdId: session.householdId, ...(boundary ? { OR: [{ updatedAt: { lt: boundary.updatedAt } }, { updatedAt: boundary.updatedAt, id: { lt: boundary.id } }] } : {}) }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 21, select: { id: true, updatedAt: true, activeRequestId: true } }),
+      tx.billAnalysisReport.findFirst({ where: { householdId: session.householdId, activeRequestId: { not: null } }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], select: { id: true, updatedAt: true, activeRequestId: true } }),
       labelMaps(tx, session, locale),
     ]);
     const selected = [...new Map([...page.slice(0, 20), ...(activeSlot ? [activeSlot] : [])].map((row) => [row.id, row])).values()];
     const latest = await Promise.all(selected.map(async (slot) => ({
       reportId: slot.id,
-      requestId: slot.activeRequestId ?? (await metadata.billAnalysisRequest.findFirst({ where: { householdId: session.householdId, reportId: slot.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } }))?.id,
+      requestId: slot.activeRequestId ?? (await tx.billAnalysisRequest.findFirst({ where: { householdId: session.householdId, reportId: slot.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } }))?.id,
     })));
     const requestIds = latest.flatMap((item) => item.requestId ? [item.requestId] : []);
     const [reports, requests] = await Promise.all([
@@ -376,8 +354,7 @@ export async function listBillAnalysisEntries(session: BillAnalysisSession, curs
 }
 
 export async function readBillAnalysisReport(session: BillAnalysisSession, selection: { scope?: BillAnalysisScope; reportId?: string; purpose?: "analysis" | "reconciliation" }, locale: Locale = "zh-CN"): Promise<AnyBillReportDto | null> {
-  return physicalDb.$transaction(async (metadata) => {
-    const tx = encryptionDatabase(metadata, true);
+  return db.$transaction(async (tx) => {
     await authorize(tx, session);
     if (selection.scope) await authorizeScope(tx, session, selection.scope);
     if (!selection.reportId && !selection.scope) throw new BillAnalysisStoreError("INVALID");
@@ -388,10 +365,10 @@ export async function readBillAnalysisReport(session: BillAnalysisSession, selec
     if (!report || !("purpose" in report) || report.purpose !== "reconciliation") return report;
     try {
       const content = parseBillReconciliationContent(selected.content);
-      const receipts = await loadReconciliationReceipts(tx, metadata, session.householdId, selected.id, selected.generation);
+      const receipts = await loadReconciliationReceipts(tx, session.householdId, selected.id, selected.generation);
       const handled = reconciliationHandledTransactionIds(content, receipts);
       const applied = new Set(receipts.flatMap((receipt) => receipt.outcome.suggestionIds ?? []));
-      const ledgers = await metadata.ledger.findMany({ where: { householdId: session.householdId }, select: { id: true, archivedAt: true } });
+      const ledgers = await tx.ledger.findMany({ where: { householdId: session.householdId }, select: { id: true, archivedAt: true } });
       const archived = new Set(ledgers.filter((ledger) => ledger.archivedAt !== null).map((ledger) => ledger.id));
       return { ...report,
         manualReview: { processing: !!selected.activeRequestId, records: content.records.map((record) => ({ ref: record.ref,

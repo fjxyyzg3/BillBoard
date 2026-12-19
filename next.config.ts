@@ -18,14 +18,14 @@ const allowedDevOrigins = [
 const nextConfig: NextConfig = {
   output: "standalone",
   experimental: {
-    // Keep the existing 20 MiB statement limit plus bounded multipart and key metadata.
+    // Keep the existing 20 MiB statement limit plus bounded multipart metadata.
     serverActions: { bodySizeLimit: "25mb" },
     proxyClientMaxBodySize: "25mb",
   },
   headers() {
     // Configured headers take precedence over Route Handler response headers.
     const noReferrerApis = [
-      "/api/voice/audio", "/api/records/export", "/api/household/view", "/api/household/encryption",
+      "/api/voice/audio", "/api/records/export",
       "/api/reports/analyze", "/api/reports/reconcile",
       "/api/downloads/:path*", "/api/android/update/:path*", "/api/windows/update/:path*",
       "/api/ios/update", "/api/ios/install/:path*",
@@ -34,7 +34,7 @@ const nextConfig: NextConfig = {
       source: "/:path*",
       headers: [{
         key: "Permissions-Policy",
-        value: "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()",
+        value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
       }, {
         key: "X-Content-Type-Options",
         value: "nosniff",

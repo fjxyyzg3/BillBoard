@@ -1,9 +1,6 @@
 "use client";
 
 import { IosSelect } from "@/components/ios-select";
-
-import { invokeEncryptedAction } from "@/lib/encryption/client";
-
 import { useProcessingChoice } from "@/components/processing-provider";
 import { useImportMappingNavigationGuard } from "@/components/use-import-mapping-navigation-guard";
 import styles from "./finance-b2.module.css";
@@ -103,7 +100,7 @@ function ImportCategoryMappingEditor({ draftId, locale, groups, categories, proc
         );
 
         if (batch.length > 0) {
-          const result = await invokeEncryptedAction(recommendImportMappings, draftId, batch);
+          const result = await recommendImportMappings(draftId, batch);
           if (activeRecommendation.current !== run) return;
           if (!result.success) {
             setRecommendationFeedback(result.error);
@@ -142,7 +139,7 @@ function ImportCategoryMappingEditor({ draftId, locale, groups, categories, proc
     setSaving(true);
     setFeedback(null);
     try {
-      const result = await invokeEncryptedAction(saveImportMappingChanges, draftId, changes);
+      const result = await saveImportMappingChanges(draftId, changes);
       if (!result.success) {
         setFeedback("failed");
         return;

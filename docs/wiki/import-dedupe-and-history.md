@@ -17,7 +17,7 @@
 
 ### 确定性两级评分与时间精度
 
-命中硬前提的候选按确定性规则划分为两级，并存储在既有受保护 JSON 列 `ImportDraftRow.duplicateCandidates` 中：
+命中硬前提的候选按确定性规则划分为两级，并存储在既有 JSON 列 `ImportDraftRow.duplicateCandidates` 中：
 
 - **时间精度区分**：招商银行流水（`source === "cmb"`）固定为日级；手工记录（`source === null`）在上海时刻恰好为 `00:00:00.000` 时视作日级；其余来源按精确时分秒比较。
 - **双向非敏感渠道匹配（`channelMatched`）**：
@@ -37,7 +37,7 @@
 
 在未完成草稿中保存「账单归属成员」（`savePaymentImportDraftOwnerMember`）或「成员映射」（`saveImportDraftMemberMappings`）时：
 
-- 在 `120_000` ms 事务内，仅对 `actorMemberId` 实际变化且含候选的行重算等级与理由，并以 500 行为一块批量写回（加密家庭复用 `bulkReplace` 重封，未加密家庭执行批量 SQL 更新）。
+- 在 `120_000` ms 事务内，仅对 `actorMemberId` 实际变化且含候选的行重算等级与理由，并以 500 行为一块执行批量 SQL 更新写回。
 - **人工覆写判定**：先根据重算前的旧候选推导原默认决定（`high -> SKIP`，`low -> KEEP`）。若当前 `row.userDecision` 与原默认一致，则随新最高等级刷新默认决定；若已不一致，则视为人工手动调整并保留原 `userDecision`。
 - `savePaymentImportDraftOwnerMember` 同步更新 `CATEGORY_MAPPING_IGNORED` 行的 `actorMemberId` 与候选评分，同时保持其 `USER_SKIPPED` / `SKIP` 状态不变，确保后续取消忽略分类时按最新成员与最高候选等级恢复默认决定；普通手工 `USER_SKIPPED`、受保护退款行、`INVALID` 与 `SOURCE_DUPLICATE` 保持不变。
 
@@ -53,9 +53,9 @@
 ### 记录页批次筛选、批量修改与导出联动
 
 - 已完成批次的「查看入账记录」跳转到 `/records?mode=all&ledger=all&importDraft=<draftId>`，复用既有 `Transaction(household_id, source, source_fingerprint)` 唯一索引追踪该批次导入的交易。
-- 服务端严格隔离内部批次谓词 `CompletedImportBatchQuery`（仅加密路径在内存中持有 `fingerprints: ReadonlySet<string>`）与纯标量展示 DTO `ImportBatchBanner`，来源指纹绝不进入 `encodeViewData`、页面 props 或 `RecordListItem`。
-- 未加密记录查询与导出采用数据库侧对 `"ImportDraftRow"` 的 `EXISTS` 关联过滤，避免大导入批次拼接万级 `IN (...)` 参数；加密家庭在单次 `RepeatableRead` 解密游标扫描内同时产出全家庭 `activeCount` 与当前筛选结果。
-- 传入非法、多值、未完成或跨家庭 `importDraft` 时，`/records`、`/records/search` 与加密 `/api/household/view` 统一返回 HTTP 404（不泄露存在性）；`POST /api/records/export` 在申请 `export` 租约前及 `recheck()` 校验 `filters.importDraftId`，无效时返回 400 且不扣除窗口额度。
+- 服务端严格隔离内部批次谓词 `CompletedImportBatchQuery` 与纯标量展示 DTO `ImportBatchBanner`，来源指纹绝不进入页面 props 或 `RecordListItem`。
+- 记录查询与导出采用数据库侧对 `"ImportDraftRow"` 的 `EXISTS` 关联过滤，避免大导入批次拼接万级 `IN (...)` 参数。
+- 传入非法、多值、未完成或跨家庭 `importDraft` 时，`/records` 与 `/records/search` 统一返回 HTTP 404（不泄露存在性）；`POST /api/records/export` 在申请 `export` 租约前及 `recheck()` 校验 `filters.importDraftId`，无效时返回 400 且不扣除窗口额度。
 - 在批次视图或常规记录页均可开启当前页多选批量修改（每次 1–100 笔，归档账本只读行禁用、混合收支禁用分类修改、不包含批量删除），由 `batchUpdateTransactions` 按统一锁序原子更新并逐笔记录 `TRANSACTION_UPDATED` / `TRANSACTION_MOVED` 审计及一条白名单汇总 `AppEvent`。
 
 ## 来源

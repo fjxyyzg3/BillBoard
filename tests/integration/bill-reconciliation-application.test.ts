@@ -182,72 +182,18 @@ describe("reconciliation atomic application", () => {
     }
   });
 
-  it("bounds encrypted completed-import evidence before decryption and skips pending draft payloads", async () => {
+  it("bounds completed-import evidence and skips pending draft payloads", async () => {
     const f = await fixture();
     const fingerprint = "b".repeat(64);
     await raw.transaction.update({ where: { id: f.rows[0].id }, data: { source: "cmb", sourceFingerprint: fingerprint, sourceImportedAt: new Date() } });
     const completed = await raw.importDraft.create({ data: { householdId: f.session.householdId, ledgerId: f.ledger.id, createdByMemberId: f.session.memberId, source: "cmb", fileName: "synthetic-completed.pdf", status: "COMPLETED", completedAt: new Date(), rows: { create: { rowNumber: 1, status: "READY", amountFen: 10000, transactionType: "EXPENSE", sourceFingerprint: fingerprint } } }, include: { rows: true } });
-    const pending = await raw.importDraft.create({ data: { householdId: f.session.householdId, ledgerId: f.ledger.id, createdByMemberId: f.session.memberId, source: "cmb", fileName: "synthetic-pending.pdf", rows: { create: { rowNumber: 1, status: "INVALID" } } }, include: { rows: true } });
-    const { createHouseholdCode, createKeyRing, sealKeyRing, openKeyRing } = await import("@/lib/encryption/crypto");
-    const { encryptRow, protectedFields } = await import("@/lib/encryption/protected-models");
-    const { runEncryptionContext } = await import("@/lib/encryption/request-context");
-    const code = createHouseholdCode(f.session.householdId), ring = createKeyRing(code), sealedKeyRing = await sealKeyRing(code, ring);
-    const category = await raw.category.findFirstOrThrow({ orderBy: { id: "asc" } });
-    for (const model of ["transaction", "ledger", "billAnalysisReport", "importDraft", "importDraftRow"] as const) {
-      const rows = await (raw[model].findMany as (args: unknown) => Promise<Array<Record<string, unknown>>>)({ where: model === "importDraftRow" ? { draft: { householdId: f.session.householdId } } : { householdId: f.session.householdId } });
-      for (const row of rows) {
-        const encoded = await encryptRow(model, row, ring, f.session.householdId, category.id, model === "importDraftRow" ? f.ledger.id : undefined);
-        const data = Object.fromEntries([...protectedFields[model], "encryptedPayload", "encryptionRevision", "updatedAt"].map((field) => [field, encoded[field]]));
-        if (model === "billAnalysisReport") { data.definition = Prisma.DbNull; data.content = Prisma.DbNull; }
-        if (model === "importDraftRow") data.duplicateCandidates = Prisma.DbNull;
-        await (raw[model].update as (args: unknown) => Promise<unknown>)({ where: { id: row.id }, data });
-      }
-    }
-    await raw.householdEncryption.create({ data: { householdId: f.session.householdId, mode: "ENCRYPTED", revision: 1, generation: code.generation, keyVersion: code.keyVersion, sealedKeyRing } });
-    await raw.importDraftRow.update({ where: { id: pending.rows[0].id }, data: { encryptedPayload: "synthetic-invalid-pending-payload" } });
-    const run = async <T>(work: () => Promise<T>) => runEncryptionContext({ session: { ...f.session, role: "OWNER" }, mode: "ENCRYPTED", configMode: "ENCRYPTED", revision: 1, ring: await openKeyRing(code, sealedKeyRing), expiresAt: Date.now() + 60_000, disposed: false, readOnly: false }, work);
+    await raw.importDraft.create({ data: { householdId: f.session.householdId, ledgerId: f.ledger.id, createdByMemberId: f.session.memberId, source: "cmb", fileName: "synthetic-pending.pdf", rows: { create: { rowNumber: 1, status: "INVALID", sourceFingerprint: fingerprint, rawAmount: "x".repeat(8 * 1024 * 1024 + 1) } } } });
     const { queryBillReconciliationSnapshot } = await import("@/lib/reports/bill-reconciliation-snapshot");
-    const snapshot = await run(() => queryBillReconciliationSnapshot(f.session, { mode: "year", period: "2026", ledgerId: null, actorMemberId: null }, "en-US"));
+    const snapshot = await queryBillReconciliationSnapshot(f.session, { mode: "year", period: "2026", ledgerId: null, actorMemberId: null }, "en-US");
     expect(snapshot.rows).toHaveLength(2);
     expect(snapshot.rows.find((row) => row.id === f.rows[0].id)).toMatchObject({ source: "cmb", timePrecision: "day", timeSupplemented: true });
-    await raw.importDraftRow.update({ where: { id: completed.rows[0].id }, data: { encryptedPayload: "x".repeat(8 * 1024 * 1024 + 1) } });
-    await expect(run(() => queryBillReconciliationSnapshot(f.session, { mode: "year", period: "2026", ledgerId: null, actorMemberId: null }, "en-US"))).rejects.toMatchObject({ code: "TOO_LARGE" });
-    for (const key of ring.keys) key.secret = "";
-    code.secret = "";
-  });
-
-  it("applies and recovers encrypted receipts without leaving financial values in plaintext storage", async () => {
-    const f = await fixture();
-    const { createHouseholdCode, createKeyRing, sealKeyRing, openKeyRing } = await import("@/lib/encryption/crypto");
-    const { encryptRow, protectedFields } = await import("@/lib/encryption/protected-models");
-    const { runEncryptionContext } = await import("@/lib/encryption/request-context");
-    const code = createHouseholdCode(f.session.householdId), ring = createKeyRing(code);
-    const sealedKeyRing = await sealKeyRing(code, ring);
-    const category = await raw.category.findFirstOrThrow({ orderBy: { id: "asc" } });
-    for (const model of ["transaction", "ledger", "billAnalysisReport"] as const) {
-      const rows = await (raw[model].findMany as (args: unknown) => Promise<Array<Record<string, unknown>>>)({ where: { householdId: f.session.householdId } });
-      for (const row of rows) {
-        const encoded = await encryptRow(model, row, ring, f.session.householdId, category.id);
-        const data = Object.fromEntries([...protectedFields[model], "encryptedPayload", "encryptionRevision", "updatedAt"].map((field) => [field, encoded[field]]));
-        if (model === "billAnalysisReport") { data.definition = Prisma.DbNull; data.content = Prisma.DbNull; }
-        await (raw[model].update as (args: unknown) => Promise<unknown>)({ where: { id: row.id }, data });
-      }
-    }
-    await raw.householdEncryption.create({ data: { householdId: f.session.householdId, mode: "ENCRYPTED", revision: 1, generation: code.generation, keyVersion: code.keyVersion, sealedKeyRing } });
-    const { applyBillReconciliation, queryBillReconciliationApplication } = await import("@/lib/reports/bill-reconciliation-application");
-    const run = async <T>(work: () => Promise<T>) => runEncryptionContext({ session: { ...f.session, role: "OWNER" }, mode: "ENCRYPTED", configMode: "ENCRYPTED", revision: 1,
-      ring: await openKeyRing(code, sealedKeyRing), expiresAt: Date.now() + 60_000, disposed: false, readOnly: false }, work);
-    const applied = await run(() => applyBillReconciliation(f.session, f.input));
-    expect(applied).toMatchObject({ status: "success" });
-    expect(await run(() => queryBillReconciliationApplication(f.session, f.input.requestId))).toEqual(applied);
-    const receipt = await raw.billReconciliationApplication.findFirstOrThrow({ where: { householdId: f.session.householdId } });
-    expect(receipt.definition).toBeNull();
-    expect(receipt.encryptedPayload).toBeTypeOf("string");
-    expect(JSON.stringify(receipt)).not.toContain("incomeFen");
-    const physical = await raw.transaction.findUniqueOrThrow({ where: { id: f.rows[0].id } });
-    expect(physical).toMatchObject({ amountFen: 0, source: "encrypted", note: null });
-    for (const key of ring.keys) key.secret = "";
-    code.secret = "";
+    await raw.importDraftRow.update({ where: { id: completed.rows[0].id }, data: { rawAmount: "x".repeat(8 * 1024 * 1024 + 1) } });
+    await expect(queryBillReconciliationSnapshot(f.session, { mode: "year", period: "2026", ledgerId: null, actorMemberId: null }, "en-US")).rejects.toMatchObject({ code: "TOO_LARGE" });
   });
 
   it("rejects a foreign report, an archived ledger and a revoked session", async () => {

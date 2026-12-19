@@ -1,7 +1,5 @@
 "use client";
 
-import { appendEncryption } from "@/lib/encryption/client";
-
 import Link from "next/link";
 import { BookOpen } from "lucide-react";
 import { useId, useState, useTransition, type FormEvent } from "react";
@@ -26,7 +24,7 @@ export function LedgerManagement({ ledgers, role, locale }: { ledgers: LedgerSum
     setResult(null);
     startTransition(async () => {
       let outcome: LedgerActionResult;
-      try { outcome = await manageLedgerAction(appendEncryption(input)); }
+      try { outcome = await manageLedgerAction(input); }
       catch { outcome = { ok: false, code: "FAILED" }; }
       setResult(outcome);
       if (outcome.ok) { form.reset(); setEditing(null); setConfirmArchive(null); }

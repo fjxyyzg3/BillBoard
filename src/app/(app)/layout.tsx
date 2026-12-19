@@ -13,9 +13,6 @@ import { getServerLocale } from "@/lib/i18n-server";
 import { getMessages } from "@/lib/i18n";
 import { AccountAccessState } from "@/components/account-access-state";
 import { processingServices } from "@/lib/processing/preferences";
-import { getHouseholdEncryptionStatus } from "@/lib/encryption/request";
-import { EncryptionGate } from "@/components/encryption-gate";
-import { EncryptionProvider } from "@/components/encryption-provider";
 
 async function signOutAccount() {
   "use server";
@@ -32,7 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   if (user?.id && user.appSessionId && (!user.householdId || !user.memberId) && !session?.authError) {
     const locale = await getServerLocale();
-    return <AccountAccessState labels={getMessages(locale).accountAccess} locale={locale} signOut={signOutAccount} />;
+    return <AccountAccessState labels={getMessages(locale).accountAccess} signOut={signOutAccount} />;
   }
 
   if (!user?.id || !user.householdId || !user.memberId) {
@@ -43,9 +40,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     redirect("/login");
   }
 
-  const identity = { accountId: user.id, householdId: user.householdId, memberId: user.memberId };
-  const status = await getHouseholdEncryptionStatus(user as AppSessionUser);
-  if (status.mode !== "UNENCRYPTED") return <EncryptionGate identity={identity} locale={await getServerLocale()} status={status} />;
   const catalog = await loadLedgerCatalog({ id: user.id, householdId: user.householdId, memberId: user.memberId, appSessionId: user.appSessionId });
   const cookieStore = await cookies();
   const choices = await db.user.findUnique({ where: { id: user.id }, select: { aiProcessingEnabled: true, voiceProcessingEnabled: true } });
@@ -55,5 +49,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     memberId: user.memberId,
     appSessionId: user.appSessionId,
   });
-  return <EncryptionProvider identity={identity} locale={await getServerLocale()} status={status}><AppShell amountVisibilityScope={amountVisibility.scope} catalog={catalog} currentMemberId={user.memberId} initialAmountHidden={amountVisibility.hidden} initialProcessing={initialProcessing} initialPreference={cookieStore.get(LEDGER_PREFERENCE_COOKIE)?.value}>{children}</AppShell></EncryptionProvider>;
+  return (
+    <AppShell
+      accountId={user.id}
+      amountVisibilityScope={amountVisibility.scope}
+      catalog={catalog}
+      currentMemberId={user.memberId}
+      initialAmountHidden={amountVisibility.hidden}
+      initialPreference={cookieStore.get(LEDGER_PREFERENCE_COOKIE)?.value}
+      initialProcessing={initialProcessing}
+    >
+      {children}
+    </AppShell>
+  );
 }

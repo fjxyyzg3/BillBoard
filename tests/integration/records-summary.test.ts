@@ -2,8 +2,6 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { CategoryType, PrismaClient, TransactionType } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createHouseholdCode, createKeyRing, sealKeyRing } from "@/lib/encryption/crypto";
-import { runEncryptionContext } from "@/lib/encryption/request-context";
 import { resolveSearchCategoryIds } from "@/lib/records/filter";
 import { queryRecordsPageWithSummary } from "@/lib/records/list-records";
 
@@ -150,116 +148,64 @@ describe("queryRecordsPageWithSummary", () => {
     expect(searchExpense.summary.totalCount).toBeGreaterThan(0);
   });
 
-  it("produces matching cross-page summary in encrypted households within a single decrypt pass", async () => {
-    const raw = new PrismaClient();
-    const user = await raw.user.create({
-      data: { email: `enc-summary-${randomUUID()}@example.test`, displayName: "Enc Summary Owner", passwordHash: "not-used" },
-    });
-    userIds.push(user.id);
-    const household = await raw.household.create({ data: { name: "Enc Summary Household" } });
-    householdIds.push(household.id);
-    const member = await raw.householdMember.create({
-      data: { householdId: household.id, userId: user.id, memberName: "张三", role: "OWNER" },
-    });
-    const appSession = await raw.appSession.create({
-      data: { sessionKey: randomUUID(), userId: user.id, memberId: member.id, expiresAt: new Date(Date.now() + 3_600_000) },
-    });
-    const [dining, salary] = await Promise.all([
-      raw.category.findFirstOrThrow({ where: { type: CategoryType.EXPENSE, name: "Dining", isActive: true } }),
-      raw.category.findFirstOrThrow({ where: { type: CategoryType.INCOME, name: "Salary", isActive: true } }),
-    ]);
+  it("computes matching cross-page summary for mixed income and expense search results", async () => {
+    const { household, member, ledger, dining, salary } = await createFixture();
 
-    const code = createHouseholdCode(household.id);
-    const ring = createKeyRing(code);
-    await raw.householdEncryption.create({
-      data: {
-        householdId: household.id,
-        mode: "ENCRYPTED",
-        revision: 1,
-        generation: ring.generation,
-        keyVersion: ring.currentKeyVersion,
-        sealedKeyRing: await sealKeyRing(code, ring),
-      },
+    await db.transaction.createMany({
+      data: [
+        {
+          householdId: household.id,
+          ledgerId: ledger.id,
+          actorMemberId: member.id,
+          createdByMemberId: member.id,
+          type: TransactionType.EXPENSE,
+          categoryId: dining.id,
+          amountFen: 2500,
+          occurredAt: new Date("2026-06-05T12:00:00.000+08:00"),
+          note: "咖啡拿铁",
+        },
+        {
+          householdId: household.id,
+          ledgerId: ledger.id,
+          actorMemberId: member.id,
+          createdByMemberId: member.id,
+          type: TransactionType.EXPENSE,
+          categoryId: dining.id,
+          amountFen: 3500,
+          occurredAt: new Date("2026-06-06T12:00:00.000+08:00"),
+          note: "咖啡美式",
+        },
+        {
+          householdId: household.id,
+          ledgerId: ledger.id,
+          actorMemberId: member.id,
+          createdByMemberId: member.id,
+          type: TransactionType.INCOME,
+          categoryId: salary.id,
+          amountFen: 10000,
+          occurredAt: new Date("2026-06-07T12:00:00.000+08:00"),
+          note: "报销咖啡",
+        },
+      ],
     });
-    await raw.$disconnect();
-
-    const session = {
-      id: user.id,
-      householdId: household.id,
-      memberId: member.id,
-      appSessionId: appSession.id,
-      role: "OWNER" as const,
-    };
 
     const rangeBounds = {
       from: new Date("2026-06-01T00:00:00.000+08:00"),
       to: new Date("2026-06-30T23:59:59.999+08:00"),
     };
-    const encryptedResult = await runEncryptionContext(
-      {
-        session,
-        mode: "ENCRYPTED",
-        configMode: "ENCRYPTED",
-        revision: 1,
-        ring: structuredClone(ring),
-        expiresAt: Date.now() + 180_000,
-        disposed: false,
-        readOnly: false,
-      },
-      async () => {
-        const ledger = await db.ledger.create({ data: { householdId: household.id, name: "Default", isDefault: true } });
-        await db.transaction.createMany({
-          data: [
-            {
-              householdId: household.id,
-              ledgerId: ledger.id,
-              actorMemberId: member.id,
-              createdByMemberId: member.id,
-              type: TransactionType.EXPENSE,
-              categoryId: dining.id,
-              amountFen: 2500,
-              occurredAt: new Date("2026-06-05T12:00:00.000+08:00"),
-              note: "咖啡拿铁",
-            },
-            {
-              householdId: household.id,
-              ledgerId: ledger.id,
-              actorMemberId: member.id,
-              createdByMemberId: member.id,
-              type: TransactionType.EXPENSE,
-              categoryId: dining.id,
-              amountFen: 3500,
-              occurredAt: new Date("2026-06-06T12:00:00.000+08:00"),
-              note: "咖啡美式",
-            },
-            {
-              householdId: household.id,
-              ledgerId: ledger.id,
-              actorMemberId: member.id,
-              createdByMemberId: member.id,
-              type: TransactionType.INCOME,
-              categoryId: salary.id,
-              amountFen: 10000,
-              occurredAt: new Date("2026-06-07T12:00:00.000+08:00"),
-              note: "报销咖啡",
-            },
-          ],
-        });
-        return queryRecordsPageWithSummary({
-          householdId: household.id,
-          currentMemberId: member.id,
-          rangeBounds,
-          search: "咖啡",
-          searchCategoryIds: resolveSearchCategoryIds([dining, salary], "咖啡", "zh-CN"),
-          pageSize: 2,
-          pageNumber: 1,
-        });
-      },
-    );
+    const result = await queryRecordsPageWithSummary({
+      householdId: household.id,
+      currentMemberId: member.id,
+      rangeBounds,
+      search: "咖啡",
+      searchCategoryIds: resolveSearchCategoryIds([dining, salary], "咖啡", "zh-CN"),
+      pageSize: 2,
+      pageNumber: 1,
+    });
 
-    expect(encryptedResult.records).toHaveLength(2);
-    expect(encryptedResult.hasNextPage).toBe(true);
-    expect(encryptedResult.summary).toEqual({
+    expect(result.records).toHaveLength(2);
+    expect(result.hasNextPage).toBe(true);
+    expect(result.summary).toEqual({
       totalCount: 3,
       expenseCount: 2,
       incomeCount: 1,

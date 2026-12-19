@@ -69,39 +69,6 @@ export const messages = {
         complete: "演示完成",
         reduced: "静态演示",
         readGuide: "查看使用教程",
-        security: {
-          title: "账目归家人，保护自己选",
-          description: "家庭之间权限隔离；需要时，由负责人开启账务加密，用家庭码解锁。",
-          detail: "加密为可选功能。开启前需独立保存并核验恢复文件，单独保管家庭码；服务处理已解锁请求时会临时使用明文。",
-          steps: ["核验当前家庭成员身份", "负责人选择开启账务加密", "使用家庭码解锁", "查看属于这个家庭的账目"],
-          family: "我们的家庭",
-          members: "有效家庭成员",
-          memberOne: "小林",
-          memberTwo: "小宁",
-          owner: "负责人",
-          member: "家庭成员",
-          access: "可查看家庭账目",
-          separate: "其他家庭",
-          separateDetail: "没有本家庭访问权限",
-          settings: "家庭数据加密",
-          optional: "按需开启",
-          enabled: "已开启",
-          disabled: "未开启",
-          verified: "恢复文件已保存并核验",
-          beforeEnable: "先保存恢复材料，再开启",
-          code: "家庭解锁码",
-          codePlaceholder: "使用家庭保管的解锁码",
-          maskedCode: "••••  ••••  ••••",
-          locked: "账务已加密，等待解锁",
-          unlocking: "正在解锁家庭账目",
-          unlocked: "已解锁，可以查看",
-          ledger: "家庭账本",
-          encrypted: "加密内容",
-          lunch: "午饭",
-          dining: "餐饮",
-          example: "示例账目",
-          privacy: "成员身份决定访问范围",
-        },
         entry: {
           title: "说出来，写下来，都能记",
           description: "把一天的收支说清楚，或写成一句话。金额、分类和成员一起识别，清楚的多笔记录直接入账。",
@@ -458,45 +425,9 @@ export const messages = {
               steps: [
                 "在本人账号打开「隐私与数据删除申请」，了解共同账目、导入资料和私有备份的保留方式。",
                 "申请永久删除或重新启用时，通过取得邀请时的私下联系方式联系维护者，说明本人账号、范围和原因。",
-                "与维护者核对个人及共同数据的边界、备份限制和具体操作；不要发送密码、家庭解锁码或录音。"
+                "与维护者核对个人及共同数据的边界、备份限制和具体操作；不要发送密码或录音。"
               ],
               note: "个人申请不能删除共同家庭账目。维护者管理运行服务及私有备份，可能接触账号和账务数据；应用清理不代表外部处理服务立即删除数据。"
-            }
-          ]
-        },
-        {
-          id: "encryption",
-          title: "家庭加密与恢复",
-          summary: "家庭自行保管解锁码。开启、关闭和更换密钥仅限负责人，操作前先完成独立备份。",
-          image: "encryption",
-          imageAlt: "演示家庭账务加密设置，显示未加密状态和开启加密入口，不含真实解锁码",
-          topics: [
-            {
-              title: "开启加密或更换密钥",
-              steps: [
-                "在「家庭」页打开「家庭账务加密」。首次点击「开启加密」；已加密家庭在解锁后可选择「独立更换密钥」。",
-                "保存新的解锁码副本、长期恢复文件和临时操作恢复文件，并逐一选择刚保存的文件回读验证。不要只依赖此设备记住的密钥。",
-                "确认整个家庭的数据转换后执行，保留页面直到结果确定。成功后将有效解锁码通过私下安全渠道交给家人，保留长期材料并删除已完成的临时操作文件。"
-              ],
-              note: "服务会为本次请求或已受理任务临时解锁，控制运行服务的维护者仍可能接触明文。"
-            },
-            {
-              title: "在新设备解锁",
-              steps: [
-                "登录后遇到解锁页时，粘贴家庭当前有效解锁码，或扫描保存的二维码，再点击「导入并解锁」。",
-                "仅在可信设备选择记住。设备无法保存受保护密钥时，可取消记住并在本次会话使用，下次重新导入。",
-                "停用设备前使用「清除此设备的解锁码」并退出登录；换钥后按提示使用新的有效解锁码。"
-              ],
-              note: "登录密码和家庭解锁码用途不同，重设登录密码不会找回解锁码。遗失时先向持有有效副本的家庭成员取回。"
-            },
-            {
-              title: "处理中断、关闭与历史恢复",
-              steps: [
-                "提示结果待确认时先点击「查询原操作」，不要重新生成密钥。需要在原身份恢复时，展开「恢复原操作」，使用对应解锁码和临时操作恢复文件继续核对原结果。",
-                "关闭加密也需保存并回读材料、明确确认。关闭后家庭账务以未加密方式保存，但仍须保留最近有效解锁码和长期恢复文件，用于以前的加密备份。",
-                "再次开启时，导入先前保留的长期恢复文件及对应解锁码，保留旧备份的恢复能力。需要还原服务器备份时联系维护者核验范围，页面不提供数据库自助还原。"
-              ],
-              note: "长期恢复文件包含密钥恢复材料，不是完整账目备份；Excel 导出也不能替代它。解锁码与恢复文件应另行妥善保管，恢复依赖对应材料和可用的数据备份。"
             }
           ]
         }
@@ -504,7 +435,7 @@ export const messages = {
       faq: [
         {
           question: "已安装客户端如何更新？",
-          answer: "Android 在手机「更多」中打开「应用更新」，检查新版本并按提示下载、安装；Windows 在侧栏打开「客户端更新」，下载后确认「重启并安装」。先保存未提交内容，并完成录音、待确认记账、导入导出和加密操作。取消下载后仍可使用当前版本。"
+          answer: "Android 在手机「更多」中打开「应用更新」，检查新版本并按提示下载、安装；Windows 在侧栏打开「客户端更新」，下载后确认「重启并安装」。先保存未提交内容，并完成录音、待确认记账和导入导出。取消下载后仍可使用当前版本。"
         },
         {
           question: "安装包版本和页面版本为什么不一样？",
@@ -520,7 +451,7 @@ export const messages = {
         },
         {
           question: "仍然需要帮助时提供什么信息？",
-          answer: "通过取得邀请时的联系方式联系维护者，说明发生时间、设备、操作步骤和去除个人信息后的错误提示。不要发送密码、解锁码、邮件确认链接、真实账单或录音。"
+          answer: "通过取得邀请时的联系方式联系维护者，说明发生时间、设备、操作步骤和去除个人信息后的错误提示。不要发送密码、邮件确认链接、真实账单或录音。"
         }
       ]
     },
@@ -737,7 +668,6 @@ export const messages = {
         MEMBER_NAME_TAKEN: "此家庭称呼已被有效成员使用，请换一个称呼。",
         RATE_LIMITED: "请求过于频繁，请稍后重试。",
         SERVICE_UNAVAILABLE: "服务暂时不可用，请稍后重试。",
-        LOCAL_KEY_STORAGE_UNAVAILABLE: "未能清除此设备的受保护密钥，请重试后再退出或切换身份。",
         EMAIL_DELIVERY_FAILED: "邮件未能发送，请稍后重试。",
         RETRYABLE: "状态已变化，请刷新后重试。",
       },
@@ -778,8 +708,8 @@ export const messages = {
       check: "检查更新", checking: "正在检查更新…", upToDate: "客户端已是最新版本", download: "下载更新",
       downloading: "正在下载", ready: "下载完成，已通过校验", install: "重启并安装", installing: "请在客户端确认重启并安装",
       cancel: "取消下载", cancelInstall: "取消安装", close: "关闭",
-      saveNotice: "安装会关闭客户端。请先保存未提交内容，完成导入导出、录音和家庭加密操作，再确认安装。",
-      saved: "我已保存需要保留的内容", busy: "请先完成录音、待确认记账、保存、导入导出或家庭加密操作，再安装更新。状态尚未就绪时也不能安装。",
+      saveNotice: "安装会关闭客户端。请先保存未提交内容，完成导入导出和录音，再确认安装。",
+      saved: "我已保存需要保留的内容", busy: "请先完成录音、待确认记账、保存或导入导出，再安装更新。状态尚未就绪时也不能安装。",
       errors: {
         offline: "无法连接更新服务，请检查网络后重试。", auth: "原登录状态已失效，请重新登录后检查更新。",
         unavailable: "暂时没有可用的 Windows 客户端发布，请稍后重试。", invalid: "更新未通过安全校验，请重新检查更新。",
@@ -1055,7 +985,7 @@ export const messages = {
       noObservations: "暂无足够依据指出具体问题。", noRecommendations: "暂无有充分依据的具体建议。",
       snapshotNote: "报告基于生成时的已记录账目快照；后续补录、修改或删除不会自动更新。AI 建议供家庭复盘参考。",
       generated: "生成时间", snapshot: "快照时间", cutoff: "统计截止", language: "报告语言", languageNames: { "zh-CN": "中文", "en-US": "英语" }, shared: "当前家庭成员可共同查看。", income: "收入", expense: "支出",
-      errors: { INVALID: "分析请求无效，请重新选择月份或年份。", CONSENT_REQUIRED: "请先允许本人 AI 处理，再主动生成分析。", BUSY: "AI 正在处理其他任务，请稍后重试。", TOO_LARGE: "账目超过本次完整分析容量，请缩小账本、成员或日期范围。", NO_DATA: "这个范围没有有效账目，未调用 AI。", NOT_ACCEPTED: "原请求未受理，可以手动重新生成。", CONFLICT: "请求归属发生冲突，请查询原任务。", UNAUTHORIZED: "登录或家庭访问已失效，请重新登录。", ENCRYPTION_CHANGED: "家庭加密状态已变化，本次分析未保存，请重新解锁后再试。", TIMEOUT: "分析超过时间预算，旧报告已保留。", CANCELLED: "分析已取消，旧报告已保留。", INTERRUPTED: "分析已中断，旧报告已保留。", INVALID_RESPONSE: "AI 结果未通过校验，旧报告已保留。", UNAVAILABLE: "分析服务暂不可用，请稍后重试。" },
+      errors: { INVALID: "分析请求无效，请重新选择月份或年份。", CONSENT_REQUIRED: "请先允许本人 AI 处理，再主动生成分析。", BUSY: "AI 正在处理其他任务，请稍后重试。", TOO_LARGE: "账目超过本次完整分析容量，请缩小账本、成员或日期范围。", NO_DATA: "这个范围没有有效账目，未调用 AI。", NOT_ACCEPTED: "原请求未受理，可以手动重新生成。", CONFLICT: "请求归属发生冲突，请查询原任务。", UNAUTHORIZED: "登录或家庭访问已失效，请重新登录。", TIMEOUT: "分析超过时间预算，旧报告已保留。", CANCELLED: "分析已取消，旧报告已保留。", INTERRUPTED: "分析已中断，旧报告已保留。", INVALID_RESPONSE: "AI 结果未通过校验，旧报告已保留。", UNAVAILABLE: "分析服务暂不可用，请稍后重试。" },
     },
     billReconciliation: {
       retentionTitle: "疑似重复账单", retentionSummary: "应用预览", retentionOrder: "按时间从早到晚", retentionGroupCount: (count: number) => `疑似重复组 ${count}`,
@@ -1079,7 +1009,7 @@ export const messages = {
       dateOnly: "来源仅有日期，显示时间由系统补齐。", unknownPrecision: "原始交易时间精度无法核实。", aggregated: "来源包含聚合后的记录。",
       kinds: { duplicate: "重复记录", refund: "退款抵扣", reimbursement: "报销抵扣", combined: "去重与抵扣", notice: "关联提示" },
       readOnlyReasons: { cross_scope: "涉及不同账本或归属成员，仅供核对。", archived: "账本已归档，恢复后请重新扫描。", amount_mismatch: "同事项金额不同，不能作为重复记录删除。", unproven: "来源或关联证据不足，需要另行核对。", ambiguous: "存在多种可能关联，请确认实际事项。", consumed: "相关收入已有抵扣记录，不能重复使用。", over_offset: "收入合计超过支出，不能自动抵扣。", unsupported: "此关联不符合本期可应用范围，需要另行核对。", scan_in_progress: "正在重新扫描，旧建议暂不可应用。", processing: "正在重新扫描，旧建议暂不可应用。", applied: "此建议已处理，不能重复应用。" },
-      errors: { INVALID: "修改选集无效，请重新选择。", CONSENT_REQUIRED: "此操作未创建新的 AI 请求，请刷新后核验原结果。", BUSY: "账目正在处理中，请稍后核验原请求。", TOO_LARGE: "所选修改超过单次处理容量，请重新扫描较小范围。", NO_DATA: "选集没有可处理记录。", NOT_ACCEPTED: "原修改未受理。确认有效预览后可手动重新提交。", CONFLICT: "账目、报告或请求已变化。本次未应用，请重新扫描。", UNAUTHORIZED: "登录或家庭访问已失效。重新登录后核验原请求。", ENCRYPTION_CHANGED: "家庭加密状态已变化。重新解锁后核验原请求。", TIMEOUT: "暂时无法确认修改结果，请核验原请求。", CANCELLED: "暂时无法确认修改结果，请核验原请求。", INTERRUPTED: "暂时无法确认修改结果，请核验原请求。", INVALID_RESPONSE: "暂时无法确认返回结果，请核验原请求。", UNAVAILABLE: "暂时无法核验结果，请恢复网络后查询原请求。" },
+      errors: { INVALID: "修改选集无效，请重新选择。", CONSENT_REQUIRED: "此操作未创建新的 AI 请求，请刷新后核验原结果。", BUSY: "账目正在处理中，请稍后核验原请求。", TOO_LARGE: "所选修改超过单次处理容量，请重新扫描较小范围。", NO_DATA: "选集没有可处理记录。", NOT_ACCEPTED: "原修改未受理。确认有效预览后可手动重新提交。", CONFLICT: "账目、报告或请求已变化。本次未应用，请重新扫描。", UNAUTHORIZED: "登录或家庭访问已失效。重新登录后核验原请求。", TIMEOUT: "暂时无法确认修改结果，请核验原请求。", CANCELLED: "暂时无法确认修改结果，请核验原请求。", INTERRUPTED: "暂时无法确认修改结果，请核验原请求。", INVALID_RESPONSE: "暂时无法确认返回结果，请核验原请求。", UNAVAILABLE: "暂时无法核验结果，请恢复网络后查询原请求。" },
     },
     home: {
       eyebrow: "家庭概览",
@@ -1675,39 +1605,6 @@ export const messages = {
         complete: "Demo complete",
         reduced: "Static demo",
         readGuide: "Read the guide",
-        security: {
-          title: "Your household. Your choices.",
-          description: "Each household has its own access boundary. Its owner can enable record encryption, then unlock with the household code.",
-          detail: "Encryption is optional. Save and verify the recovery file, and keep the code separately. The service temporarily uses plaintext when processing unlocked requests.",
-          steps: ["Check active household membership", "The owner chooses record encryption", "Unlock with the household code", "View this household’s records"],
-          family: "Our household",
-          members: "Active household members",
-          memberOne: "Lin",
-          memberTwo: "Ning",
-          owner: "Owner",
-          member: "Member",
-          access: "Can view household records",
-          separate: "Other households",
-          separateDetail: "No access to this household",
-          settings: "Household encryption",
-          optional: "Your choice",
-          enabled: "Enabled",
-          disabled: "Not enabled",
-          verified: "Recovery file saved and verified",
-          beforeEnable: "Save recovery materials first",
-          code: "Household unlock code",
-          codePlaceholder: "Use your household’s saved code",
-          maskedCode: "••••  ••••  ••••",
-          locked: "Encrypted, waiting to unlock",
-          unlocking: "Unlocking household records",
-          unlocked: "Unlocked, ready to view",
-          ledger: "Household ledger",
-          encrypted: "Encrypted content",
-          lunch: "Lunch",
-          dining: "Dining",
-          example: "Sample transaction",
-          privacy: "Membership defines access",
-        },
         entry: {
           title: "Say it. Write it. Record it.",
           description: "Describe your day’s income and spending. Identify amounts, categories, and members, then record every clear entry together.",
@@ -2064,45 +1961,9 @@ export const messages = {
               steps: [
                 "Open Privacy and deletion requests from your account to review retention of shared records, import materials, and private backups.",
                 "For permanent deletion or reactivation, contact the maintainer privately through the channel used for your invitation. Describe your account, requested scope, and reason.",
-                "Confirm the boundary between personal and shared data, backup limitations, and the specific action with the maintainer. Do not send passwords, household unlock codes, or recordings."
+                "Confirm the boundary between personal and shared data, backup limitations, and the specific action with the maintainer. Do not send passwords or recordings."
               ],
               note: "An individual request cannot delete shared household records. The maintainer manages the running service and private backups and may access account and financial data. Application cleanup does not guarantee immediate deletion by an external processor."
-            }
-          ]
-        },
-        {
-          id: "encryption",
-          title: "Household encryption and recovery",
-          summary: "Your household keeps the unlock code. Only the owner can enable, disable, or rotate encryption, after independently backing up the required materials.",
-          image: "encryption",
-          imageAlt: "Demonstration encryption settings showing the unencrypted state and enable action, without real unlock codes",
-          topics: [
-            {
-              title: "Enable encryption or rotate its key",
-              steps: [
-                "Open Household data encryption on the Household page. Choose Enable encryption for the first setup, or unlock the encrypted household and select Rotate key.",
-                "Save the new unlock code, long-term recovery file, and temporary operation recovery file. Select each saved file to read it back and verify it. Do not rely only on a key remembered by this device.",
-                "Confirm the household-wide conversion and keep the page open until the outcome is known. After success, share the valid code privately with family members, keep the long-term materials, and delete the completed operation’s temporary file."
-              ],
-              note: "The service temporarily unlocks a request or admitted task, and a maintainer controlling that running service may still access plaintext."
-            },
-            {
-              title: "Unlock on a new device",
-              steps: [
-                "When the unlock screen appears after sign-in, paste the current household code or scan your saved QR code, then select Import and unlock.",
-                "Only remember the code on a trusted device. If protected storage is unavailable, turn off Remember to use the current session and import the code again next time.",
-                "Before retiring a device, use Forget this device’s unlock code and sign out. After key rotation, use the new valid code when prompted."
-              ],
-              note: "Your sign-in password and household unlock code have different purposes. Resetting a password cannot recover the unlock code. Ask a family member who still has a valid copy if it is lost."
-            },
-            {
-              title: "Recover an interrupted operation or older backup",
-              steps: [
-                "If the outcome is unknown, select Query original operation before generating another key. To recover under the original identity, open Recover original operation and supply its corresponding code and temporary operation recovery file.",
-                "Disabling encryption also requires saved and verified materials and explicit confirmation. Household records are then stored unencrypted, but retain the last valid code and long-term recovery file for older encrypted backups.",
-                "When enabling again, import the retained long-term recovery file and its code to preserve access to earlier backups. For a server backup restore, contact the maintainer to verify the scope; the page does not offer self-service database restoration."
-              ],
-              note: "A long-term recovery file contains key recovery material, not a full transaction backup. Excel exports cannot replace it. Store the code and recovery file independently; restoration requires the corresponding materials and an available data backup."
             }
           ]
         }
@@ -2110,7 +1971,7 @@ export const messages = {
       faq: [
         {
           question: "How do I update an installed client?",
-          answer: "On Android, open App updates under More, check for a release, and follow the download and installation prompts. On Windows, open Client updates in the sidebar, download, then confirm Restart and install. Save unfinished work and complete recording, pending entries, imports, exports, and encryption operations first. Cancelling a download leaves the current version usable."
+          answer: "On Android, open App updates under More, check for a release, and follow the download and installation prompts. On Windows, open Client updates in the sidebar, download, then confirm Restart and install. Save unfinished work and complete recording, pending entries, imports, and exports first. Cancelling a download leaves the current version usable."
         },
         {
           question: "Why do installer and website versions differ?",
@@ -2126,7 +1987,7 @@ export const messages = {
         },
         {
           question: "What should I provide when asking for help?",
-          answer: "Contact the maintainer through the channel used for your invitation. Describe the time, device, steps, and an error message with personal information removed. Do not send passwords, unlock codes, email confirmation links, real statements, or recordings."
+          answer: "Contact the maintainer through the channel used for your invitation. Describe the time, device, steps, and an error message with personal information removed. Do not send passwords, email confirmation links, real statements, or recordings."
         }
       ]
     },
@@ -2343,7 +2204,6 @@ export const messages = {
         MEMBER_NAME_TAKEN: "An active member already uses that name. Choose another name.",
         RATE_LIMITED: "Too many requests. Please try again later.",
         SERVICE_UNAVAILABLE: "The service is unavailable. Please try again later.",
-        LOCAL_KEY_STORAGE_UNAVAILABLE: "Could not remove this device’s protected keys. Retry before signing out or switching identity.",
         EMAIL_DELIVERY_FAILED: "The email could not be sent. Please try again later.",
         RETRYABLE: "The state has changed. Refresh and try again.",
       },
@@ -2384,8 +2244,8 @@ export const messages = {
       check: "Check for updates", checking: "Checking for updates…", upToDate: "Your client is up to date", download: "Download update",
       downloading: "Downloading", ready: "Download verified and ready", install: "Restart and install", installing: "Confirm restart and installation in the client",
       cancel: "Cancel download", cancelInstall: "Cancel installation", close: "Close",
-      saveNotice: "Installation closes the client. Save unfinished content and complete imports, exports, recording and household encryption operations before confirming.",
-      saved: "I have saved the content I want to keep", busy: "Complete recording, pending entries, saving, imports, exports or household encryption operations before installing. Installation is also blocked until the page is ready.",
+      saveNotice: "Installation closes the client. Save unfinished content and complete imports, exports and recording before confirming.",
+      saved: "I have saved the content I want to keep", busy: "Complete recording, pending entries, saving, imports or exports before installing. Installation is also blocked until the page is ready.",
       errors: {
         offline: "Cannot reach the update service. Check your connection and try again.", auth: "The original session is no longer valid. Sign in again to check for updates.",
         unavailable: "No Windows client release is available yet. Try again later.", invalid: "The update failed security checks. Check for updates again.",
@@ -2664,7 +2524,7 @@ export const messages = {
       noObservations: "There is not enough evidence to identify a specific issue.", noRecommendations: "There is not enough evidence for a specific recommendation.",
       snapshotNote: "This report reflects recorded transactions at generation time. Later additions, edits or deletions do not update it automatically. AI suggestions support household review.",
       generated: "Generated", snapshot: "Snapshot", cutoff: "Recorded through", language: "Report language", languageNames: { "zh-CN": "Chinese", "en-US": "English" }, shared: "Current household members can view this report.", income: "Income", expense: "Expense",
-      errors: { INVALID: "The request is invalid. Choose a month or year again.", CONSENT_REQUIRED: "Allow AI processing for your account before scanning.", BUSY: "AI is handling another task. Try again later.", TOO_LARGE: "The scope exceeds complete-scan limits. Choose fewer ledgers, members or dates.", NO_DATA: "There are no valid transactions in this scope. AI was not called.", NOT_ACCEPTED: "The original request was not accepted. You can scan again manually.", CONFLICT: "The request context conflicts. Check the original task.", UNAUTHORIZED: "Your session or household access has ended. Sign in again.", ENCRYPTION_CHANGED: "Household encryption changed. This scan was not saved. Unlock again before retrying.", TIMEOUT: "Scanning exceeded its time budget. The previous report is kept.", CANCELLED: "Scanning was cancelled. The previous report is kept.", INTERRUPTED: "Scanning was interrupted. The previous report is kept.", INVALID_RESPONSE: "The AI result failed validation. The previous report is kept.", UNAVAILABLE: "Reconciliation is unavailable. Try again later." },
+      errors: { INVALID: "The request is invalid. Choose a month or year again.", CONSENT_REQUIRED: "Allow AI processing for your account before scanning.", BUSY: "AI is handling another task. Try again later.", TOO_LARGE: "The scope exceeds complete-scan limits. Choose fewer ledgers, members or dates.", NO_DATA: "There are no valid transactions in this scope. AI was not called.", NOT_ACCEPTED: "The original request was not accepted. You can scan again manually.", CONFLICT: "The request context conflicts. Check the original task.", UNAUTHORIZED: "Your session or household access has ended. Sign in again.", TIMEOUT: "Scanning exceeded its time budget. The previous report is kept.", CANCELLED: "Scanning was cancelled. The previous report is kept.", INTERRUPTED: "Scanning was interrupted. The previous report is kept.", INVALID_RESPONSE: "The AI result failed validation. The previous report is kept.", UNAVAILABLE: "Reconciliation is unavailable. Try again later." },
     },
     billReconciliation: {
       retentionTitle: "Possible duplicate records", retentionSummary: "Application preview", retentionOrder: "Oldest first", retentionGroupCount: (count: number) => `Possible duplicate group ${count}`,
@@ -2688,7 +2548,7 @@ export const messages = {
       dateOnly: "The source contains a date only; its time was filled in.", unknownPrecision: "The original transaction’s time precision cannot be verified.", aggregated: "The source contains an aggregated record.",
       kinds: { duplicate: "Duplicate transactions", refund: "Refund offset", reimbursement: "Reimbursement offset", combined: "Deduplication and offset", notice: "Possible link" },
       readOnlyReasons: { cross_scope: "These records belong to different ledgers or members. Review only.", archived: "The ledger is archived. Restore it and scan again.", amount_mismatch: "Amounts differ and cannot be deleted as duplicates.", unproven: "Source or relation evidence is incomplete. Check separately.", ambiguous: "Several links are possible. Confirm the actual event.", consumed: "The income already has an offset and cannot be reused.", over_offset: "Income exceeds the expense and cannot be offset automatically.", unsupported: "This link cannot be applied in the current scope. Check separately.", scan_in_progress: "A new scan is running. Previous suggestions cannot be applied yet.", processing: "A new scan is running. Previous suggestions cannot be applied yet.", applied: "This suggestion was already handled and cannot be applied again." },
-      errors: { INVALID: "The selection is invalid. Select the suggestions again.", CONSENT_REQUIRED: "No new AI task was started. Refresh and check the original result.", BUSY: "Transactions are busy. Check the original request shortly.", TOO_LARGE: "The selection exceeds one application’s limit. Scan a smaller scope.", NO_DATA: "There are no actionable records in this selection.", NOT_ACCEPTED: "The original change was not accepted. You may submit manually after confirming a valid preview.", CONFLICT: "Transactions, report or request changed. Nothing was applied; scan again.", UNAUTHORIZED: "Your session or household access ended. Sign in and check the original request.", ENCRYPTION_CHANGED: "Household encryption changed. Unlock and check the original request.", TIMEOUT: "The change result is unconfirmed. Check the original request.", CANCELLED: "The change result is unconfirmed. Check the original request.", INTERRUPTED: "The change result is unconfirmed. Check the original request.", INVALID_RESPONSE: "The response could not be confirmed. Check the original request.", UNAVAILABLE: "The result is unavailable. Restore the connection and check the original request." },
+      errors: { INVALID: "The selection is invalid. Select the suggestions again.", CONSENT_REQUIRED: "No new AI task was started. Refresh and check the original result.", BUSY: "Transactions are busy. Check the original request shortly.", TOO_LARGE: "The selection exceeds one application’s limit. Scan a smaller scope.", NO_DATA: "There are no actionable records in this selection.", NOT_ACCEPTED: "The original change was not accepted. You may submit manually after confirming a valid preview.", CONFLICT: "Transactions, report or request changed. Nothing was applied; scan again.", UNAUTHORIZED: "Your session or household access ended. Sign in and check the original request.", TIMEOUT: "The change result is unconfirmed. Check the original request.", CANCELLED: "The change result is unconfirmed. Check the original request.", INTERRUPTED: "The change result is unconfirmed. Check the original request.", INVALID_RESPONSE: "The response could not be confirmed. Check the original request.", UNAVAILABLE: "The result is unavailable. Restore the connection and check the original request." },
     },
     home: {
       eyebrow: "Household overview",
@@ -3254,42 +3114,6 @@ export function getLedgerDisplayName(name: string, locale: Locale) {
   return name === "Default" ? messages[locale].common.defaultLedger : name;
 }
 
-export function getEncryptionMessages(locale: Locale) {
-  return locale === "zh-CN" ? {
-    forgetTitle: "清除解锁码和本地草稿",
-    forgetHelp: "此操作会清除此设备保存的家庭解锁码、所有本地记账、文字和语音草稿、任务恢复记录，以及加密操作恢复状态，且无法撤销。继续前请确认已独立保存解锁码及所需恢复文件。",
-    forgetConfirm: "确认清除",
-    pendingStorageUnavailable: "无法读取本机待确认状态，请恢复此设备的受保护存储后刷新；未确认前不要重新记入相同收支。",
-    keySessionOnly: "家庭操作已完成，但此设备未能保存解锁码。当前会话可继续使用，下次请从独立副本导入。",
-    showCode: "显示当前解锁码", hideCode: "隐藏解锁码", copyCode: "复制解锁码", copiedCode: "解锁码已复制", saveCurrentCode: "备份当前解锁码", forgetFailed: "未能清除此设备的受保护密钥，请重试后再退出或切换身份。", deviceStorageUnavailable: "此设备无法保存受保护密钥。取消记住后可仅在本次会话使用，下次需重新导入。",
-    saveCode: "保存解锁码副本", saveOperation: "保存临时操作恢复文件", restoreOperation: "恢复原操作", scanCode: "扫描本机二维码", stopCamera: "停止扫描", cleanupOperation: "操作完成后请删除临时操作恢复文件，保留解锁码及长期恢复文件。",
-    title: "家庭账务加密", description: "由家庭自行保管密钥。服务器只在本次请求或已受理任务中临时解锁；运行服务的维护者仍可能接触明文。",
-    UNENCRYPTED: "未加密", ENABLING: "正在开启加密", ENCRYPTED: "已加密", DISABLING: "正在关闭加密",
-    unlock: "解锁家庭账本", code: "家庭解锁码", importCode: "导入并解锁", remember: "在此可信设备记住", locked: "需要家庭解锁码才能查看和处理账务。账号设置仍可使用。",
-    account: "账号设置", loading: "正在读取账本…", failed: "无法读取，请检查解锁码和网络后重试。", retry: "重试", ownerOnly: "仅家庭负责人可以开启、关闭或更换密钥。",
-    notFoundTitle: "内容不存在或无权查看", notFoundDescription: "请求的记录或导入批次不存在、尚未完成，或不属于当前家庭。", backToRecords: "返回记录",
-    enable: "开启加密", disable: "关闭加密", rotate: "独立更换密钥", backup: "保存恢复文件", verifyBackup: "选择刚保存的文件并验证", backupHelp: "请将恢复文件保存到家庭可独立取得的位置，再选择该文件回读验证。文件包含加密恢复材料；家庭解锁码需另行可靠保存。",
-    newCode: "新的家庭解锁码", codeSaved: "我已另行保存并回读核对这份解锁码", confirmed: "我确认执行整个家庭的数据转换", disableHelp: "关闭后全部家庭账务会以未加密方式保存。仍须保留最近的解锁码及恢复文件，以恢复以前的加密备份。",
-    submit: "确认并执行", working: "正在处理，请保留本页…", pending: "结果待确认，请查询原操作，不要重新生成密钥。", query: "查询原操作", completed: "操作已完成", backupVerified: "恢复文件已回读验证", storageUnavailable: "此设备无法可靠保存密钥。请使用独立恢复文件；未备份前不能发布。", forget: "清除此设备的解锁码", cancel: "取消", activeOperation: "家庭正在转换，请稍后或查询原操作。", recoveryFile: "家庭恢复文件", recoveryCode: "旧加密备份的最近有效解锁码", recoveryHelp: "再次开启时，请导入以前保留的恢复文件及其解锁码，以保留旧备份的恢复能力。", prepare: "生成候选密钥", noCamera: "也可以直接粘贴解锁码。",
-  } : {
-    forgetTitle: "Clear Unlock Codes & Local Drafts",
-    forgetHelp: "This removes this device’s household unlock codes, all local transaction, text and voice drafts, task recovery records, and encryption operation recovery state. This cannot be undone. Keep independent copies of the unlock code and any recovery files before continuing.",
-    forgetConfirm: "Confirm Removal",
-    pendingStorageUnavailable: "Could not recover pending entries from this device. Restore protected storage and refresh before recording the same transaction again.",
-    keySessionOnly: "The household operation completed, but this device could not save the code. This session remains unlocked; import your independent copy next time.",
-    showCode: "Show current unlock code", hideCode: "Hide unlock code", copyCode: "Copy unlock code", copiedCode: "Unlock code copied", saveCurrentCode: "Back up current unlock code", forgetFailed: "Could not remove this device’s protected keys. Retry before signing out or switching identity.", deviceStorageUnavailable: "This device cannot save protected keys. Turn off Remember to use this session only, then import the code again next time.",
-    saveCode: "Save unlock code copy", saveOperation: "Save temporary operation recovery", restoreOperation: "Recover original operation", scanCode: "Scan a local QR code", stopCamera: "Stop scanning", cleanupOperation: "After completion, delete the temporary operation file and keep the unlock code and long-term recovery file.",
-    title: "Household data encryption", description: "Your household keeps the key. The server temporarily unlocks this request or an admitted task; a maintainer controlling the running service may still access plaintext.",
-    UNENCRYPTED: "Not encrypted", ENABLING: "Enabling encryption", ENCRYPTED: "Encrypted", DISABLING: "Disabling encryption",
-    unlock: "Unlock household records", code: "Household unlock code", importCode: "Import and unlock", remember: "Remember on this trusted device", locked: "A household unlock code is required to view and process records. Account settings remain available.",
-    account: "Account settings", loading: "Loading records…", failed: "Could not load. Check the unlock code and connection, then retry.", retry: "Retry", ownerOnly: "Only the household owner can enable, disable, or rotate encryption.",
-    notFoundTitle: "Content unavailable", notFoundDescription: "The requested record or import batch does not exist, is not completed, or is unavailable.", backToRecords: "Back to records",
-    enable: "Enable encryption", disable: "Disable encryption", rotate: "Rotate key", backup: "Save recovery file", verifyBackup: "Select the saved file to verify", backupHelp: "Save the recovery file where your household can retrieve it independently, then select it to verify. The file contains encrypted recovery material. Save the unlock code separately.",
-    newCode: "New household unlock code", codeSaved: "I separately saved and read back this unlock code", confirmed: "I confirm this conversion of all household data", disableHelp: "Disabling stores all household records without encryption. Keep the last unlock code and recovery file to restore earlier encrypted backups.",
-    submit: "Confirm and continue", working: "Processing. Keep this page open…", pending: "The outcome is unknown. Query the original operation before generating another key.", query: "Query original operation", completed: "Operation completed", backupVerified: "Saved recovery file verified", storageUnavailable: "This device cannot reliably save keys. Use an independent recovery file before publishing.", forget: "Forget this device’s unlock code", cancel: "Cancel", activeOperation: "The household is converting. Wait or query the original operation.", recoveryFile: "Household recovery file", recoveryCode: "Last valid code for earlier encrypted backups", recoveryHelp: "When enabling again, import the retained recovery file and its code to preserve recovery of earlier backups.", prepare: "Generate candidate key", noCamera: "You can also paste the unlock code.",
-  };
-}
-
 export function getMemberDisplayName(name: string, inactive: boolean, locale: Locale) {
   return inactive ? `${name}${messages[locale].common.formerMember}` : name;
 }
@@ -3314,7 +3138,6 @@ export function getValidationMessage(
   kind: ActionErrorKind,
 ) {
   const actionMessages = messages[locale].actions;
-  if (message?.startsWith("ENCRYPTION_")) return getEncryptionMessages(locale).failed;
   if (message === "Ledger is unavailable") return messages[locale].common.ledgerUnavailable;
   if (message === "Entry context is required; refresh and select a ledger") return messages[locale].ledgers.refreshRequired;
 

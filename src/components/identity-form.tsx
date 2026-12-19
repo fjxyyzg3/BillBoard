@@ -1,6 +1,6 @@
 "use client";
 
-import { forgetEncryptionIdentity } from "@/components/encryption-lifecycle";
+import { clearAccountBrowserState } from "@/lib/client/browser-state-cleanup";
 import { finishReauthenticationAction } from "@/app/account/actions";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -93,7 +93,7 @@ export function IdentityForm({ action, labels, children, submitLabel, confirmati
       if (!result.ok) {
         setFeedback({ error: true, text: identityErrorMessage(result.code, labels) });
       } else if (result.data.reauthenticate) {
-        await forgetEncryptionIdentity();
+        clearAccountBrowserState();
         await finishReauthenticationAction();
       } else {
         form.reset();

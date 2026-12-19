@@ -102,7 +102,7 @@ describe("production network security config", () => {
     expect(rules[globalIndex]?.headers.some((header) => header.key.toLowerCase() === "content-type")).toBe(false);
     for (const source of [
       "/account-link", "/forgot-password", "/account/:path*",
-      "/api/voice/audio", "/api/records/export", "/api/household/view", "/api/household/encryption",
+      "/api/voice/audio", "/api/records/export",
       "/api/downloads/:path*", "/api/android/update/:path*", "/api/windows/update/:path*",
       "/api/ios/update", "/api/ios/install/:path*",
     ]) {
@@ -110,6 +110,7 @@ describe("production network security config", () => {
       expect(index).toBeGreaterThan(globalIndex);
       expect(rules[index]?.headers).toContainEqual({ key: "Referrer-Policy", value: "no-referrer" });
     }
+    expect(rules.some((rule) => rule.source === "/api/household/view" || rule.source === "/api/household/encryption")).toBe(false);
   });
 
   test("keeps both framework upload boundaries above the statement limit without making them unbounded", async () => {
@@ -120,11 +121,12 @@ describe("production network security config", () => {
     expect(readRepoFile("src/lib/imports/limits.ts")).toContain("20 * 1024 * 1024");
   });
 
-  test("allows same-origin key scanning and voice capture while denying unrelated device capabilities", async () => {
+  test("allows same-origin voice capture while denying camera and unrelated device capabilities", async () => {
     const config = await getNextConfig(PHASE_DEVELOPMENT_SERVER);
     const rules = await config.headers!();
     const policy = rules.find((rule) => rule.source === "/:path*")?.headers.find((header) => header.key.toLowerCase() === "permissions-policy")?.value;
-    expect(policy).toContain("camera=(self)");
+    expect(policy).toContain("camera=()");
+    expect(policy).not.toContain("camera=(self)");
     expect(policy).toContain("microphone=(self)");
     for (const capability of ["geolocation", "payment", "usb"]) expect(policy).toContain(`${capability}=()`);
     expect(policy).not.toContain("*");
@@ -311,7 +313,8 @@ describe("production network security config", () => {
     expect(nginx).toContain("X-Content-Type-Options");
     expect(nginx).toContain("Referrer-Policy");
     expect(nginx).toContain("Permissions-Policy");
-    expect(nginx).toContain('"camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"');
+    expect(nginx).toContain('"camera=(), microphone=(self), geolocation=(), payment=(), usb=()"');
+    expect(nginx).not.toContain("camera=(self)");
     expect(nginx).toContain("X-Frame-Options");
     expect(nginx).not.toContain("28800");
 
@@ -342,8 +345,7 @@ describe("production network security config", () => {
       .map((line) => line.trim())
       .filter((line) => /^(add_header|proxy_http_version|proxy_set_header|proxy_pass) /.test(line));
     expect(preservedDirectives(audio ?? "")).toEqual(preservedDirectives(root ?? "").map((line) =>
-      line.startsWith("add_header Referrer-Policy ") ? line.replace('"same-origin"', '"no-referrer"')
-        : line.startsWith("add_header Permissions-Policy ") ? line.replace("camera=(self)", "camera=()") : line));
+      line.startsWith("add_header Referrer-Policy ") ? line.replace('"same-origin"', '"no-referrer"') : line));
     expect(preservedDirectives(audio ?? "")).toHaveLength(13);
     expect(preservedDirectives(trailingSlash ?? "")).toEqual(preservedDirectives(audio ?? "").filter((line) =>
       line.startsWith("add_header ")));

@@ -158,59 +158,6 @@ model Household {
   invitations             Invitation[]
   resourceLeases          ResourceLease[]
   voiceAdmissions         VoiceProcessingAdmission[]
-  encryption              HouseholdEncryption?
-  encryptionOperations    EncryptionOperation[]
-}
-
-model HouseholdEncryption {
-  householdId       String    @id @map("household_id")
-  mode              String    @default("UNENCRYPTED")
-  revision          Int       @default(0)
-  generation        String?
-  keyVersion        Int       @default(0) @map("key_version")
-  sealedKeyRing     String?   @map("sealed_key_ring")
-  recoveryDigest    String?   @map("recovery_digest")
-  activeOperationId String?   @unique @map("active_operation_id")
-  createdAt         DateTime  @default(now()) @map("created_at")
-  updatedAt         DateTime  @updatedAt @map("updated_at")
-  household         Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
-}
-
-model EncryptionOperation {
-  id                  String              @id
-  householdId         String              @map("household_id")
-  userId              String              @map("user_id")
-  memberId            String              @map("member_id")
-  appSessionId        String              @map("app_session_id")
-  kind                String
-  status              String              @default("PREPARED")
-  sourceMode          String              @map("source_mode")
-  sourceRevision      Int                 @map("source_revision")
-  barrierRevision     Int                 @map("barrier_revision")
-  candidateGeneration String?             @map("candidate_generation")
-  candidateKeyVersion Int?                @map("candidate_key_version")
-  candidateKeyRing    String?             @map("candidate_key_ring")
-  recoveryDigest      String?             @map("recovery_digest")
-  manifest            Json?
-  cursor              Json?
-  createdAt           DateTime            @default(now()) @map("created_at")
-  expiresAt           DateTime            @map("expires_at")
-  completedAt         DateTime?           @map("completed_at")
-  household           Household           @relation(fields: [householdId], references: [id], onDelete: Cascade)
-  staging             EncryptionStaging[]
-
-  @@index([householdId, status])
-}
-
-model EncryptionStaging {
-  operationId  String              @map("operation_id")
-  model        String
-  entityId     String              @map("entity_id")
-  sourceDigest String              @map("source_digest")
-  target       Json
-  operation    EncryptionOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
-
-  @@id([operationId, model, entityId])
 }
 
 model HouseholdMember {
@@ -405,8 +352,6 @@ model BillAnalysisReport {
   generatedAt       DateTime? @map("generated_at")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
-  encryptedPayload  String?  @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   household         Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   createdByMember   HouseholdMember @relation(fields: [createdByMemberId, householdId], references: [id, householdId], onDelete: Restrict)
   requests          BillAnalysisRequest[]
@@ -429,8 +374,6 @@ model BillAnalysisRequest {
   generation           Int?
   definition           Json?
   errorCode            String?  @map("error_code")
-  modeRevision         Int      @map("mode_revision")
-  configMode           String   @map("config_mode")
   leaseToken           String?  @map("lease_token")
   deadlineAt           DateTime? @map("deadline_at")
   ownerId              String?  @map("owner_id")
@@ -439,8 +382,6 @@ model BillAnalysisRequest {
   ownerStartedAt       DateTime? @map("owner_started_at")
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
-  encryptedPayload     String?  @map("encrypted_payload")
-  encryptionRevision   String?  @map("encryption_revision")
   household            Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   createdByMember      HouseholdMember @relation(fields: [createdByMemberId, householdId], references: [id, householdId], onDelete: Restrict)
   report               BillAnalysisReport? @relation(fields: [reportId, householdId], references: [id, householdId], onDelete: Restrict)
@@ -463,8 +404,6 @@ model BillReconciliationApplication {
   definition           Json?
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
-  encryptedPayload     String?  @map("encrypted_payload")
-  encryptionRevision   String?  @map("encryption_revision")
   household            Household @relation(fields: [householdId], references: [id], onDelete: Cascade, map: "BillReconciliationApplication_household_fkey")
   createdByMember      HouseholdMember @relation(fields: [createdByMemberId, householdId], references: [id, householdId], onDelete: Restrict, map: "BillReconciliationApplication_member_household_fkey")
   report               BillAnalysisReport? @relation(fields: [reportId, householdId], references: [id, householdId], onDelete: Restrict, map: "BillReconciliationApplication_report_household_fkey")
@@ -474,8 +413,6 @@ model BillReconciliationApplication {
 }
 
 model VoiceProcessingAdmission {
-  encryptedPayload String? @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   id              String   @id @default(uuid())
   clientRequestId String   @map("client_request_id")
   userId          String   @map("user_id")
@@ -497,8 +434,6 @@ model VoiceProcessingAdmission {
 }
 
 model Ledger {
-  encryptedPayload String? @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   id                     String                   @id @default(cuid())
   householdId            String                   @map("household_id")
   name                   String
@@ -547,8 +482,6 @@ model Category {
 }
 
 model Transaction {
-  encryptedPayload String? @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   id                String          @id @default(cuid())
   householdId       String          @map("household_id")
   ledgerId          String          @map("ledger_id")
@@ -582,8 +515,6 @@ model Transaction {
 }
 
 model NaturalLanguageRequest {
-  encryptedPayload String? @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   id                String                       @id @default(cuid())
   householdId       String                       @map("household_id")
   ledgerId          String                       @map("ledger_id")
@@ -608,8 +539,6 @@ model NaturalLanguageRequest {
 }
 
 model ImportCategoryMapping {
-  encryptedPayload String? @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   id                String          @id @default(cuid())
   householdId       String          @map("household_id")
   source            String
@@ -627,8 +556,6 @@ model ImportCategoryMapping {
 }
 
 model ImportMemberMapping {
-  encryptedPayload String? @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   id           String          @id @default(cuid())
   householdId  String          @map("household_id")
   source       String
@@ -644,8 +571,6 @@ model ImportMemberMapping {
 }
 
 model AppEvent {
-  encryptedPayload String? @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   id          String           @id @default(cuid())
   eventType   AppEventType     @map("event_type")
   householdId String?          @map("household_id")
@@ -664,8 +589,6 @@ model AppEvent {
 }
 
 model ImportDraft {
-  encryptedPayload String? @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   id                String            @id @default(cuid())
   householdId       String            @map("household_id")
   ledgerId          String            @map("ledger_id")
@@ -685,8 +608,6 @@ model ImportDraft {
 }
 
 model ImportDraftRow {
-  encryptedPayload String? @map("encrypted_payload")
-  encryptionRevision String? @map("encryption_revision")
   id                     String               @id @default(cuid())
   draftId                String               @map("draft_id")
   rowNumber              Int                  @map("row_number")

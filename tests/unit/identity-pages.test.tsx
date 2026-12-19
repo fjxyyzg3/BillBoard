@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getMessages } from "@/lib/i18n";
 
 const harness = vi.hoisted(() => ({ account: vi.fn(), app: vi.fn(), overview: vi.fn(), management: vi.fn(), locale: vi.fn(), preview: vi.fn(), complete: vi.fn() }));
-vi.mock("@/lib/encryption/request", () => ({ getHouseholdEncryptionStatus: async () => ({ mode: "UNENCRYPTED", revision: 0, generation: null, keyVersion: 0, isOwner: true, operation: null }) }));
 vi.mock("@/auth", () => ({ signOut: vi.fn() }));
 vi.mock("@/lib/auth/session", () => ({ requireAccountSession: harness.account, requireAppSession: harness.app }));
 vi.mock("@/lib/identity/account", () => ({ getAccountOverview: harness.overview, changeAccountPassword: vi.fn(), prepareEmailVerification: vi.fn(), requestEmailVerification: vi.fn(), revokeOwnSession: vi.fn() }));

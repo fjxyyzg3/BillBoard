@@ -2,7 +2,6 @@ import { z } from "zod";
 import { requireAppSession } from "@/lib/auth/session";
 import { queryNaturalLanguageEntryForSession, submitNaturalLanguageEntryForSession } from "@/lib/transactions/natural-language-service";
 import { entryContextSchema } from "@/lib/transactions/entry-context";
-import { getHouseholdEncryptionStatus, parseEncryptionInput, withHouseholdEncryption } from "@/lib/encryption/request";
 
 export const runtime = "nodejs";
 
@@ -94,23 +93,13 @@ export async function POST(request: Request) {
   try {
     const session = await requireAppSession();
     assertSameOrigin(request);
-    const input = await readInput(request) as Record<string, unknown>;
-    const encryption = parseEncryptionInput(input.encryption);
-    delete input.encryption;
+    const input = await readInput(request);
     const current = await requireAppSession();
     if (current.id !== session.id || current.householdId !== session.householdId || current.memberId !== session.memberId) {
       throw new EntryRequestError("unauthorized");
     }
     if (request.signal.aborted) throw new EntryRequestError("cancelled");
-    return await withHouseholdEncryption(encryption, async (authorized) => {
-      if (authorized.appSessionId !== session.appSessionId) throw new EntryRequestError("unauthorized");
-      if (input.operation === "query") {
-        if (Object.keys(input).some((key) => !["operation", "requestId", "resultVersion", "context"].includes(key)) || !z.string().uuid().safeParse(input.requestId).success || !Number.isSafeInteger(input.resultVersion) || Number(input.resultVersion) < 0) throw new EntryRequestError("invalid_request");
-        const context = entryContextSchema.parse(input.context);
-        return json(await queryNaturalLanguageEntryForSession(String(input.requestId), Number(input.resultVersion), session, context));
-      }
-      return json(await submitNaturalLanguageEntryForSession(input, session, requireAppSession));
-    }, { receiptQuery: input.operation === "query" });
+    return json(await submitNaturalLanguageEntryForSession(input, session, requireAppSession));
   } catch (error) {
     return failure(error);
   } finally {
@@ -122,7 +111,6 @@ export async function GET(request: Request) {
   try {
     const session = await requireAppSession();
     assertSameOrigin(request);
-    if ((await getHouseholdEncryptionStatus(session)).mode !== "UNENCRYPTED") throw new EntryRequestError("invalid_request");
     const params = new URL(request.url).searchParams;
     const requestId = params.get("requestId");
     const version = params.get("resultVersion");
@@ -134,6 +122,6 @@ export async function GET(request: Request) {
     let originalContext;
     try { originalContext = rawContext ? entryContextSchema.parse(JSON.parse(rawContext)) : undefined; }
     catch { throw new EntryRequestError("invalid_request"); }
-    return await withHouseholdEncryption(undefined, async () => json(await queryNaturalLanguageEntryForSession(requestId!, Number(version), session, originalContext)), { receiptQuery: true });
+    return json(await queryNaturalLanguageEntryForSession(requestId!, Number(version), session, originalContext));
   } catch (error) { return failure(error); }
 }

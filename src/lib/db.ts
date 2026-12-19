@@ -1,11 +1,10 @@
 import { PrismaClient } from "@prisma/client";
-import { encryptionDatabase } from "./encryption/database";
 
 const globalForPrisma = globalThis as typeof globalThis & {
   prisma?: PrismaClient;
 };
 
-export const physicalDb =
+export const db =
   globalForPrisma.prisma ??
   new PrismaClient({
     // Prisma validation errors can contain complete query arguments.
@@ -13,7 +12,5 @@ export const physicalDb =
   });
 
 if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = physicalDb;
+  globalForPrisma.prisma = db;
 }
-
-export const db = encryptionDatabase(physicalDb);

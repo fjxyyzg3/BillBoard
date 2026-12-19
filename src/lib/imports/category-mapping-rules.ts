@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 
 import type { Prisma, TransactionType } from "@prisma/client";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
 
 export type SavedImportCategoryMappingRule = {
   id: string;
@@ -28,18 +27,6 @@ export async function upsertImportCategoryMappingRule(
   },
 ) {
   const now = new Date(Date.now());
-  if (isEncryptedRequest()) {
-    await lockImportCategoryMappingRules(tx, input.householdId);
-    const { categoryId, ...key } = input;
-    const where = { household_source_type_primary_secondary: key };
-    const existing = await tx.importCategoryMapping.findUnique({ where, select: { updatedAt: true } });
-    return tx.importCategoryMapping.upsert({
-      where,
-      create: { ...input, id: randomUUID(), createdAt: now, updatedAt: now },
-      update: { categoryId, updatedAt: new Date(Math.max(now.getTime(), (existing?.updatedAt.getTime() ?? -1) + 1)) },
-      select: { id: true, categoryId: true, updatedAt: true },
-    });
-  }
   const saved = await tx.$queryRaw<SavedImportCategoryMappingRule[]>`
     INSERT INTO "ImportCategoryMapping"
       ("id", "household_id", "source", "transaction_type", "primary_category",
@@ -59,15 +46,6 @@ export async function updateImportCategoryMappingRule(
   input: { id: string; householdId: string; categoryId: string | null; expectedUpdatedAt: Date },
 ) {
   const now = new Date(Date.now());
-  if (isEncryptedRequest()) {
-    await lockImportCategoryMappingRules(tx, input.householdId);
-    const saved = await tx.importCategoryMapping.updateManyAndReturn({
-      where: { id: input.id, householdId: input.householdId, updatedAt: input.expectedUpdatedAt },
-      data: { categoryId: input.categoryId, updatedAt: new Date(Math.max(now.getTime(), input.expectedUpdatedAt.getTime() + 1)) },
-      select: { id: true, categoryId: true, updatedAt: true },
-    });
-    return saved[0];
-  }
   const saved = await tx.$queryRaw<SavedImportCategoryMappingRule[]>`
     UPDATE "ImportCategoryMapping"
     SET "category_id" = ${input.categoryId},

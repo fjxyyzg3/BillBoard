@@ -16,10 +16,6 @@ const { authMock, getServerLocaleMock, ledgerFindManyMock, cookiesMock, redirect
 vi.mock("@/auth", () => ({
   auth: authMock,
 }));
-vi.mock("@/lib/encryption/request", async (original) => ({
-  ...await original<typeof import("@/lib/encryption/request")>(),
-  getHouseholdEncryptionStatus: async () => ({ mode: "UNENCRYPTED", revision: 0, generation: null, keyVersion: 0, isOwner: true, operation: null }),
-}));
 
 vi.mock("@/lib/auth/household-context", () => ({
   resolveHouseholdContext: resolveHouseholdContextMock,

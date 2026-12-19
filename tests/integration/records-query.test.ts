@@ -61,9 +61,8 @@ function softDeleteAfterTransactionPrecheck(transactionId: string) {
       tx.transaction.findFirst = (async (args) => {
           const record = await findFirst(args);
           if (record && args?.where?.id === transactionId) {
-            const { physicalDb } = await import("@/lib/db");
             // Inject a separately committed storage change after the business precheck.
-            await physicalDb.transaction.update({ where: { id: transactionId }, data: { deletedAt: new Date("2026-04-26T04:00:00.000Z") } });
+            await db.transaction.update({ where: { id: transactionId }, data: { deletedAt: new Date("2026-04-26T04:00:00.000Z") } });
           }
           return record;
       }) as typeof tx.transaction.findFirst;

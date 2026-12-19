@@ -11,7 +11,7 @@ if (existsSync(".env.example")) {
 import { AppEventType, HouseholdRole, OpsAuditAction, type Prisma } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-let db: typeof import("@/lib/db").physicalDb;
+let db: typeof import("@/lib/db").db;
 let queryOpsDashboard: typeof import("@/lib/ops/dashboard").queryOpsDashboard;
 
 const createdEventIds: string[] = [];
@@ -23,7 +23,7 @@ const createdUserIds: string[] = [];
 
 beforeAll(async () => {
   assertSafeTestDatabase();
-  ({ physicalDb: db } = await import("@/lib/db"));
+  ({ db } = await import("@/lib/db"));
   ({ queryOpsDashboard } = await import("@/lib/ops/dashboard"));
 });
 

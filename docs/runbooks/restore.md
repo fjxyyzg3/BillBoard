@@ -27,7 +27,7 @@
 4. 按迁移 runbook 的命令，用 `pg_restore --exit-on-error --single-transaction --no-owner --no-privileges` 手动恢复到目标空库。此路径不使用 `--clean`、`--create`、bootstrap seed，也不调用下方的覆盖式恢复脚本。
 5. 在启动应用前，对照备份证据核验所有应用表的行数和稳定排序后的内容摘要，包括软删除交易、导入草稿及映射、用户、分类、`AppSession`、`OpsAuditLog` 和迁移历史。不输出原始记录、账号或口令哈希。
 6. Windows 执行 `.\ops\windows\start-production.ps1`，由脚本构建镜像、等待数据库健康、执行 `npx prisma migrate deploy` 后启动 web/已启用的 OPS；它不执行 seed。Linux 按 README 的构建、数据库、`migrate deploy`、web 顺序发布。
-   旧备份可能包含已确认删除的诊断报告。必须在开放服务前应用 `20261024030000_remove_client_diagnostic_reports`，删除 `ClientDiagnosticReport` 表和专用枚举；不恢复旧诊断接口。这是预期的数据删除，与第 5 步迁移前核验分开记录。
+   旧备份可能包含已确认删除的诊断报告或历史加密表列。必须在开放服务前应用当前迁移（包括 `20261024030000_remove_client_diagnostic_reports` 与 `20261218000000_remove_household_encryption`），删除 `ClientDiagnosticReport` 表和专用枚举以及历史加密表列；不恢复旧诊断或加密接口。若旧备份仍包含密文记录或非 `UNENCRYPTED`／非终态加密状态，前置检查将中止迁移并回滚，且当前仓库不再提供离线解密恢复能力，须在开放服务前核实备份范围。这是预期的结构与数据清理，与第 5 步迁移前核验分开记录。
 7. 检查本地登录页及静态 chunk，再确认 nginx/frpc 仍按根路径代理，最后恢复公网入口。Windows 无需 SSH 隧道；`3000` 和 OPS 的 `32768` 都只绑定 loopback，生产数据库不发布端口。
 8. Windows 按 `home-network-checklist.md` 注册当前用户登录后启动的任务，并检查每日备份；Docker Desktop 不能保证用户登录前服务可用。
 
@@ -52,7 +52,7 @@ Windows 用 Bash 执行时设置 `DOCKER_CONTEXT=desktop-linux`。恢复完成�
 
 - 用原有账号登录，确认 `/home` 总额和历史记录与恢复前一致；迁移本身不修改账号密码或账本数据。
 - 恢复前后的表级行数和摘要一致；若后续 Prisma migration 改变数据结构或迁移历史，单独记录预期变化。
-- 当前迁移完成后，诊断表和专用枚举不存在；家庭、成员、账本、账务、业务事件及会话仍通过完整性核验。
+- 当前迁移完成后，诊断表和专用枚举以及历史家庭加密表列均不存在；家庭、成员、账本、账务、业务事件及会话仍通过完整性核验。
 - 登录页及引用的静态资源正常，无旧 Podman 隧道；仅公网 nginx `80/443` 对外暴露，OPS 仍只在本机可访问。
 - 应用端到端测试只连接独立开发/测试库。Playwright 会清空导入草稿、映射和交易，严禁在恢复出的生产库上运行。
 - 再做一次新备份并核验归档。Windows 备份脚本先保存到 `tmp/backups`，再复制至 `-BackupDir`；NAS 复制失败时保留本地文件并恢复备份目标后重试。

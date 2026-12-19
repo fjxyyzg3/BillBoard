@@ -1,12 +1,7 @@
 import { createHash } from "node:crypto";
 import { Prisma, type BillReconciliationApplication } from "@prisma/client";
-import { physicalDb } from "@/lib/db";
-import { canonicalJson } from "@/lib/encryption/codec";
-import { bulkReplace, encryptionDatabase } from "@/lib/encryption/database";
-import { encryptRow } from "@/lib/encryption/protected-models";
-import { getEncryptionContext } from "@/lib/encryption/request-context";
-import { EncryptionRequestError } from "@/lib/encryption/types";
-import { assertEncryptionSession } from "@/lib/encryption/request";
+import { canonicalJson } from "@/lib/canonical-json";
+import { db } from "@/lib/db";
 import type { BillAnalysisSession } from "./bill-analysis-store";
 import { parseReconciliationApplicationDefinition, parseReconciliationApplyInput } from "./bill-reconciliation-application-protocol";
 import { parseBillReconciliationContent } from "./bill-reconciliation-protocol";
@@ -38,16 +33,16 @@ async function authorize(tx: Prisma.TransactionClient, session: BillAnalysisSess
   await tx.$queryRaw`SELECT m.id FROM "HouseholdMember" m JOIN "User" u ON u.id=m.user_id WHERE m.id=${session.memberId} AND m.household_id=${session.householdId} FOR UPDATE OF m,u`;
   await tx.$queryRaw`SELECT id FROM "AppSession" WHERE id=${session.appSessionId} FOR SHARE`;
   if (!await tx.householdMember.findFirst({ where: { id: session.memberId, householdId: session.householdId, userId: session.id, leftAt: null, household: { closedAt: null }, user: { status: "ACTIVE" } }, select: { id: true } })) throw new Error("Unauthorized");
-  const now = await assertEncryptionSession(tx, session);
-  const config = await tx.householdEncryption.findUnique({ where: { householdId: session.householdId }, select: { mode: true, revision: true, activeOperationId: true } });
-  const context = getEncryptionContext();
-  if (context && (context.session.appSessionId !== session.appSessionId || context.session.memberId !== session.memberId || context.revision !== (config?.revision ?? 0) || context.configMode !== (config?.mode ?? "UNENCRYPTED"))) throw new EncryptionRequestError("ENCRYPTION_CHANGED");
-  if (config?.activeOperationId || !["UNENCRYPTED", "ENCRYPTED"].includes(config?.mode ?? "UNENCRYPTED") || context?.readOnly) throw new EncryptionRequestError("ENCRYPTION_BUSY");
-  if (config?.mode === "ENCRYPTED" && (!context?.ring || context.mode !== "ENCRYPTED")) throw new EncryptionRequestError("ENCRYPTION_REQUIRED");
-  return now;
+  const [{ now }] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
+  const current = new Date(Math.max(now.getTime(), Date.now()));
+  const actualSession = await tx.appSession.findFirst({
+    where: { id: session.appSessionId, userId: session.id, memberId: session.memberId, revokedAt: null, expiresAt: { gt: current } },
+    select: { id: true },
+  });
+  if (!actualSession) throw new Error("Unauthorized");
+  return current;
 }
 function requestFailure(requestId: string, error: unknown): ReconciliationApplyOutcome {
-  if (error instanceof EncryptionRequestError) return { requestId, status: "unknown", error: "ENCRYPTION_CHANGED" };
   if (error instanceof Error && error.message === "Unauthorized") return { requestId, status: "unknown", error: "UNAUTHORIZED" };
   return { requestId, status: "unknown" };
 }
@@ -112,6 +107,29 @@ function selectedManualGroups(content: BillReconciliationContent, input: Reconci
   });
 }
 
+async function applyTransactionUpdates(
+  tx: Prisma.TransactionClient,
+  rows: Array<{ id: string; amountFen: number; deletedAt: Date | null; updatedAt: Date }>,
+) {
+  for (let offset = 0; offset < rows.length; offset += 500) {
+    const batch = rows.slice(offset, offset + 500).map((row) => ({
+      id: row.id,
+      amount_fen: row.amountFen,
+      deleted_at: row.deletedAt ? row.deletedAt.toISOString() : null,
+      updated_at: row.updatedAt.toISOString(),
+    }));
+    const payload = JSON.stringify(batch);
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE "Transaction" AS t
+      SET "amount_fen" = v."amount_fen",
+          "deleted_at" = v."deleted_at",
+          "updated_at" = v."updated_at"
+      FROM jsonb_populate_recordset(NULL::"Transaction", ${payload}::jsonb) AS v
+      WHERE t."id" = v."id"
+    `);
+  }
+}
+
 export async function applyBillReconciliation(session: BillAnalysisSession, value: ReconciliationApplyInput): Promise<ReconciliationApplyOutcome> {
   let input: ReconciliationApplyInput;
   try { input = parseReconciliationApplyInput(value); }
@@ -123,8 +141,7 @@ export async function applyBillReconciliation(session: BillAnalysisSession, valu
   const inputHash = createHash("sha256").update(canonicalJson({ purpose: "reconciliation", version: input.version ?? 1, reportId: input.reportId, generation: input.generation, suggestionIds: input.suggestionIds,
     ...(input.version !== undefined ? { manualGroups: input.manualGroups } : {}) }, 64 * 1024)).digest("hex");
   try {
-    return await physicalDb.$transaction(async (physical) => {
-      const tx = encryptionDatabase(physical, true);
+    return await db.$transaction(async (tx) => {
       const now = await authorize(tx, session);
       const report = await tx.billAnalysisReport.findFirst({ where: { id: input.reportId, householdId: session.householdId } });
       let content: BillReconciliationContent | null = null;
@@ -152,10 +169,10 @@ export async function applyBillReconciliation(session: BillAnalysisSession, valu
       catch { return reject(); }
       const sources = actions.map((action) => content.assertions[action.ref]);
       const ids = sources.map((row) => row.id);
-      const receipts = await loadReconciliationReceipts(tx, physical, session.householdId, report.id, input.generation);
+      const receipts = await loadReconciliationReceipts(tx, session.householdId, report.id, input.generation);
       const handled = reconciliationHandledTransactionIds(content, receipts);
       if (ids.some((id) => handled.has(id))) return reject();
-      const latest = await loadReconciliationRows(tx, session.householdId, ids, physical);
+      const latest = await loadReconciliationRows(tx, session.householdId, ids);
       const byId = new Map(latest.map((row) => [row.id, row]));
       const invalidRefs = new Set(actions.filter((action) => {
         const before = content!.assertions[action.ref], current = byId.get(before.id);
@@ -171,7 +188,7 @@ export async function applyBillReconciliation(session: BillAnalysisSession, valu
       const changed = original.filter((row) => actionById.get(row.id)!.action !== "keep");
       const replacements = changed.map((row) => {
         const action = actionById.get(row.id)!;
-        return { ...row, ...(action.action === "update" ? { amountFen: action.amountFen } : { deletedAt: now }), updatedAt: now };
+        return { id: row.id, amountFen: action.action === "update" ? action.amountFen : row.amountFen, deletedAt: action.action === "delete" ? now : null, updatedAt: now };
       });
       const outcome: ReconciliationApplyOutcome = { requestId: input.requestId, status: "success", reportId: report.id, generation: input.generation, suggestionIds: input.suggestionIds, preview,
         ...(input.version !== undefined ? { version: input.version, manualGroups: input.manualGroups } : {}) };
@@ -185,12 +202,7 @@ export async function applyBillReconciliation(session: BillAnalysisSession, valu
         if (!(error instanceof ReconciliationReceiptCapacityError)) throw error;
         return receipt(tx, session, input, inputHash, { requestId: input.requestId, status: "error", error: "TOO_LARGE" }, report.id);
       }
-      const context = getEncryptionContext();
-      const encrypted = context?.mode === "ENCRYPTED";
-      const category = encrypted ? await tx.category.findFirst({ select: { id: true }, orderBy: { id: "asc" } }) : null;
-      const encoded = [];
-      for (const row of replacements) encoded.push(encrypted ? await encryptRow("transaction", row, context.ring!, session.householdId, category!.id) : row);
-      await bulkReplace(physical, "transaction", encoded, encrypted ? undefined : ["amountFen", "deletedAt", "updatedAt"]);
+      await applyTransactionUpdates(tx, replacements);
       await tx.ledgerAuditLog.createMany({ data: changed.map((row) => ({ householdId: session.householdId, memberId: session.memberId, ledgerId: row.ledgerId, targetId: row.id, action: actionById.get(row.id)!.action === "update" ? "TRANSACTION_UPDATED" as const : "TRANSACTION_DELETED" as const })) });
       await authorize(tx, session);
       return receipt(tx, session, input, inputHash, outcome, report.id, ids, consumedIncomeIds, manualGroups);
@@ -201,8 +213,7 @@ export async function applyBillReconciliation(session: BillAnalysisSession, valu
 export async function queryBillReconciliationApplication(session: BillAnalysisSession, requestId: string): Promise<ReconciliationApplyOutcome> {
   if (!uuidPattern.test(requestId) || !idPattern.test(session.householdId) || !idPattern.test(session.memberId)) return { requestId, status: "unknown", error: "INVALID" };
   try {
-    return await physicalDb.$transaction(async (physical) => {
-      const tx = encryptionDatabase(physical, true);
+    return await db.$transaction(async (tx) => {
       await authorize(tx, session);
       await requestLock(tx, session, requestId);
       const previous = await tx.billReconciliationApplication.findUnique({ where: { householdId_createdByMemberId_clientRequestId: key(session, requestId) } });

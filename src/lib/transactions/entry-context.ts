@@ -27,12 +27,6 @@ export function entryIdentityStorageScope(context: Pick<EntryContext, "household
 }
 
 const statePrefixes = ["billboard:transaction-draft:", "billboard:natural-language-pending:", "billboard:voice-pending:"];
-const protectedDraftSchema = z.object({
-  v: z.literal(1),
-  encrypted: z.literal(true),
-  iv: z.array(z.number().int().min(0).max(255)).length(12),
-  ciphertext: z.array(z.number().int().min(0).max(255)).min(16).max(2_000_000),
-}).strict();
 
 function ownedContext(key: string, identity: EntryContext): EntryContext | null {
   for (const prefix of statePrefixes) {
@@ -65,8 +59,6 @@ function pendingStateFor(key: string, raw: string | null, context: EntryContext)
       return ids.length ? JSON.stringify(ids) : null;
     }
     if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-    // Authentication expiry may keep ciphertext for this identity; decryption still checks its scope and GCM tag.
-    if (protectedDraftSchema.safeParse(value).success) return raw;
     const draft = value as Record<string, unknown>;
     if (draft.status !== "awaiting-confirmation" || draft.memberId !== context.memberId || !z.string().uuid().safeParse(draft.clientRequestId).success
       || typeof draft.payload !== "object" || draft.payload === null || typeof draft.savedAt !== "string") return null;

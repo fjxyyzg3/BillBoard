@@ -48,7 +48,7 @@ export async function setProcessingPreferences(session: AccountSessionUser, inpu
 export async function requireProcessingConsent(
   tx: Prisma.TransactionClient, session: HouseholdSession, capabilities: { ai: boolean; voice?: boolean },
 ): Promise<void> {
-  const context = await resolveHouseholdContext(tx, session, { lock: true, metadataOnly: true });
+  const context = await resolveHouseholdContext(tx, session, { lock: true });
   const user = await tx.user.findUnique({ where: { id: context.userId }, select: { aiProcessingEnabled: true, voiceProcessingEnabled: true } });
   if (!user || (capabilities.ai && !user.aiProcessingEnabled) || (capabilities.voice && !user.voiceProcessingEnabled)) {
     throw new ProcessingConsentError();

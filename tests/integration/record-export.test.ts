@@ -7,6 +7,7 @@ import ExcelJS from "exceljs";
 import type { Prisma } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { startRecordExportCleanup } from "@/lib/exports/temp-file";
+import { MAX_RECORD_EXPORT_BYTES, MAX_RECORD_EXPORT_ROWS } from "@/lib/exports/workbook";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 process.loadEnvFile(".env.example");
@@ -151,10 +152,8 @@ describe("authorized consistent Excel export", () => {
     const directories = await fs.readdir(root);
     expect(directories).toHaveLength(1);
     const stored = await fs.readFile(path.join(root, directories[0], "records.xlsx"));
-    expect(stored.subarray(0, 6).toString()).toBe("BBEF1\n");
-    expect(stored.subarray(0, 2).toString()).not.toBe("PK");
-    expect(stored.includes(Buffer.from("xl/worksheets/sheet1.xml"))).toBe(false);
-    expect(stored.includes(Buffer.from(plaintextCanary))).toBe(false);
+    expect(stored.subarray(0, 6).toString()).not.toBe("BBEF1\n");
+    expect(stored.subarray(0, 2).toString()).toBe("PK");
     const sheet = await read(artifact);
     expect(sheet.rowCount).toBe(4);
     expect([2, 3, 4].map((index) => sheet.getRow(index).getCell(7).value).sort()).toEqual([1, 200, 300]);
@@ -356,7 +355,7 @@ describe("authorized consistent Excel export", () => {
     expect((await POST(request(value))).status).toBe(401);
   });
 
-  it("exports filtered rows for unencrypted and encrypted households and rejects invalid filter bounds", async () => {
+  it("exports filtered rows and rejects invalid filter bounds", async () => {
     const request = (body: unknown) => new Request("http://localhost:2500/api/records/export", {
       method: "POST",
       headers: { origin: "http://localhost:2500", "content-type": "application/json" },
@@ -387,62 +386,88 @@ describe("authorized consistent Excel export", () => {
     expect(zeroArtifact.rowCount).toBe(0);
     const zeroSheet = await read(zeroArtifact);
     expect(zeroSheet.rowCount).toBe(1);
-
-    const { PrismaClient } = await import("@prisma/client");
-    const { createHouseholdCode, createKeyRing, sealKeyRing } = await import("@/lib/encryption/crypto");
-    const { runEncryptionContext } = await import("@/lib/encryption/request-context");
-    const raw = new PrismaClient();
-    const encUser = await raw.user.create({ data: { email: `enc-exp-${randomUUID()}@example.test`, displayName: "Enc Export", passwordHash: "not-used" } });
-    const encHousehold = await raw.household.create({ data: { name: "Enc Export Household" } });
-    const encMember = await raw.householdMember.create({ data: { householdId: encHousehold.id, userId: encUser.id, memberName: "加密成员", role: "OWNER" } });
-    const encAppSession = await raw.appSession.create({ data: { sessionKey: randomUUID(), userId: encUser.id, memberId: encMember.id, expiresAt: new Date(Date.now() + 3_600_000) } });
-    const code = createHouseholdCode(encHousehold.id);
-    const ring = createKeyRing(code);
-    await raw.householdEncryption.create({
-      data: { householdId: encHousehold.id, mode: "ENCRYPTED", revision: 1, generation: ring.generation, keyVersion: ring.currentKeyVersion, sealedKeyRing: await sealKeyRing(code, ring) },
-    });
-
-    try {
-      const encSession: FixtureSession = {
-        id: encUser.id, email: encUser.email, name: encUser.displayName,
-        householdId: encHousehold.id, memberId: encMember.id, appSessionId: encAppSession.id, role: "OWNER",
-      };
-      const encryptedSheet = await runEncryptionContext(
-        { session: encSession, mode: "ENCRYPTED", configMode: "ENCRYPTED", revision: 1, ring: structuredClone(ring), expiresAt: Date.now() + 180_000, disposed: false, readOnly: false },
-        async () => {
-          const encLedger = await db.ledger.create({ data: { householdId: encHousehold.id, name: "Default", isDefault: true } });
-          await db.transaction.createMany({
-            data: [
-              { householdId: encHousehold.id, ledgerId: encLedger.id, actorMemberId: encMember.id, createdByMemberId: encMember.id, categoryId, type: "EXPENSE", amountFen: 200, occurredAt: new Date("2026-10-15T04:00:00Z"), note: plaintextCanary },
-              { householdId: encHousehold.id, ledgerId: encLedger.id, actorMemberId: encMember.id, createdByMemberId: encMember.id, categoryId, type: "EXPENSE", amountFen: 400, occurredAt: new Date("2026-10-16T04:00:00Z"), note: "Unmatched encrypted row" },
-            ],
-          });
-          const encryptedArtifact = await generateRecordExport(
-            encSession,
-            parseRecordExportInput({
-              from: "2026-10-01",
-              to: "2026-10-31",
-              locale: "zh-CN",
-              filters: { type: "expense", search: plaintextCanary.toLowerCase(), amountFilter: { mode: "exact", valueFen: 200 } },
-            }),
-          );
-          artifacts.push(encryptedArtifact);
-          expect(encryptedArtifact.rowCount).toBe(1);
-          const download = await encryptedArtifact.claim(encSession);
-          const bytes = Buffer.from(await new Response(download.body).arrayBuffer());
-          const workbook = new ExcelJS.Workbook();
-          await workbook.xlsx.load(bytes);
-          return workbook.worksheets[0];
-        },
-      );
-      expect(encryptedSheet.rowCount).toBe(2);
-      expect(encryptedSheet.getRow(2).getCell(7).value).toBe(200);
-    } finally {
-      await raw.transaction.deleteMany({ where: { householdId: encHousehold.id } });
-      await raw.appSession.deleteMany({ where: { userId: encUser.id } });
-      await raw.household.deleteMany({ where: { id: encHousehold.id } });
-      await raw.user.deleteMany({ where: { id: encUser.id } });
-      await raw.$disconnect();
-    }
   });
+
+  it("streams 100,000 visible records in chunks without BBEF1 wrapper and rejects the 100,001st visible record", async () => {
+    expect(MAX_RECORD_EXPORT_ROWS).toBe(100_000);
+    expect(MAX_RECORD_EXPORT_BYTES).toBe(32 * 1024 * 1024);
+    const existingVisible = 3;
+    const toInsert = MAX_RECORD_EXPORT_ROWS - existingVisible;
+    const occurredAt = new Date("2026-10-15T04:00:00.123Z");
+    const batchSize = 5_000;
+    for (let offset = 0; offset < toInsert; offset += batchSize) {
+      const size = Math.min(batchSize, toInsert - offset);
+      await db.transaction.createMany({
+        data: Array.from({ length: size }, (_, index) => {
+          const rowIndex = offset + index;
+          return {
+            householdId: session.householdId,
+            ledgerId: rowIndex % 3 === 0 ? archivedId : otherId,
+            actorMemberId: rowIndex % 4 === 0 ? historicalMemberId : session.memberId,
+            createdByMemberId: session.memberId,
+            categoryId,
+            type: "EXPENSE" as const,
+            amountFen: rowIndex + 1,
+            occurredAt,
+            note: `CAP-${String(rowIndex).padStart(6, "0")}`,
+          };
+        }),
+      });
+    }
+
+    const artifact = await generate();
+    expect(artifact.rowCount).toBe(MAX_RECORD_EXPORT_ROWS);
+    const root = path.join(state.directory, "billboard-record-exports");
+    const directories = await fs.readdir(root);
+    expect(directories).toHaveLength(1);
+    const filePath = path.join(root, directories[0], "records.xlsx");
+    const header = Buffer.alloc(6);
+    const handle = await fs.open(filePath, "r");
+    try {
+      await handle.read(header, 0, 6, 0);
+    } finally {
+      await handle.close();
+    }
+    expect(header.toString()).not.toBe("BBEF1\n");
+    expect(header.subarray(0, 2).toString()).toBe("PK");
+
+    const download = await artifact.claim(session);
+    const reader = download.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      totalBytes += value.byteLength;
+    }
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(totalBytes).toBe(download.byteLength);
+    expect(totalBytes).toBeLessThanOrEqual(MAX_RECORD_EXPORT_BYTES);
+    const bytes = Buffer.concat(chunks, totalBytes);
+    expect(bytes.subarray(0, 2).toString()).toBe("PK");
+    expect(await temporaryFiles()).toEqual([]);
+    expect(await db.resourceLease.count({ where: { kind: "export", householdId: session.householdId } })).toBe(0);
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(bytes);
+    expect(workbook.worksheets[0].rowCount).toBe(MAX_RECORD_EXPORT_ROWS + 1);
+
+    await db.transaction.create({
+      data: {
+        householdId: session.householdId,
+        ledgerId: mainId,
+        actorMemberId: session.memberId,
+        createdByMemberId: session.memberId,
+        categoryId,
+        type: "EXPENSE",
+        amountFen: 100,
+        occurredAt,
+        note: "EXCEEDS_100000_VISIBLE_ROWS",
+      },
+    });
+    await expect(generate()).rejects.toMatchObject({ code: "too_large" });
+    expect(await temporaryFiles()).toEqual([]);
+    expect(await db.resourceLease.count({ where: { kind: "export", householdId: session.householdId } })).toBe(0);
+  }, 180_000);
 });

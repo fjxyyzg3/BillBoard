@@ -1,14 +1,10 @@
-import { Children, isValidElement, type FormHTMLAttributes, type ReactElement, type ReactNode, type RefObject } from "react";
+import { type FormHTMLAttributes, type ReactElement, type RefObject } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BottomSheet } from "@/components/bottom-sheet";
-import { EncryptionSettings } from "@/components/encryption-settings";
 import { IdentityField, IdentityForm } from "@/components/identity-form";
-import { getEncryptionMessages, getMessages } from "@/lib/i18n";
+import { getMessages } from "@/lib/i18n";
 
-const harness = vi.hoisted(() => ({ cursor: 0, states: [] as unknown[], effects: [] as Array<() => void>, forget: vi.fn(), refresh: vi.fn(), replace: vi.fn(), finishReauthentication: vi.fn() }));
-const identity = { accountId: "account", householdId: "household", memberId: "member" };
-const status = { mode: "ENCRYPTED" as const, revision: 1, generation: "generation", keyVersion: 1, isOwner: false, operation: null };
+const harness = vi.hoisted(() => ({ cursor: 0, states: [] as unknown[], effects: [] as Array<() => void>, clearState: vi.fn(), refresh: vi.fn(), replace: vi.fn(), finishReauthentication: vi.fn() }));
 
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
@@ -23,98 +19,31 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: harness.refresh, replace: harness.replace }) }));
 vi.mock("@/app/account/actions", () => ({ finishReauthenticationAction: harness.finishReauthentication }));
-vi.mock("@/components/encryption-provider", () => ({
-  EncryptionProvider: ({ children }: { children: ReactNode }) => children,
-  useEncryption: () => ({ identity, status, code: "BBK1.synthetic-code", ready: true }),
-}));
-vi.mock("@/components/encryption-lifecycle", () => ({ forgetEncryptionIdentity: harness.forget }));
+vi.mock("@/lib/client/browser-state-cleanup", () => ({ clearAccountBrowserState: harness.clearState }));
 
-type TreeProps = { children?: ReactNode; onClick?: () => void | Promise<void>; ref?: RefObject<HTMLElement | null> };
-function find(value: ReactNode, predicate: (element: ReactElement<TreeProps>) => boolean): ReactElement<TreeProps> | undefined {
-  let result: ReactElement<TreeProps> | undefined;
-  Children.forEach(value, (child) => {
-    if (result || !isValidElement<TreeProps>(child)) return;
-    result = predicate(child) ? child : find(child.props.children, predicate);
-  });
-  return result;
-}
-
-function encryptionTree() {
-  harness.cursor = 0;
-  const body = EncryptionSettings({ identity, status, locale: "zh-CN" }).props.children as ReactElement<{ locale: "zh-CN" }>;
-  return (body.type as (props: { locale: "zh-CN" }) => ReactNode)(body.props);
-}
-
-type Sheet = ReactElement<Parameters<typeof BottomSheet>[0]>;
 const NativeFormData = FormData;
 
 beforeEach(() => {
   harness.cursor = 0;
   harness.states = [];
   harness.effects = [];
-  harness.forget.mockReset().mockResolvedValue(undefined);
+  harness.clearState.mockReset();
   harness.refresh.mockReset();
   harness.replace.mockReset();
   harness.finishReauthentication.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe("device data removal confirmation", () => {
-  it("opens a confirmation and focuses cancellation without clearing device data", async () => {
-    const labels = getEncryptionMessages("zh-CN");
-    await find(encryptionTree(), (element) => element.type === "button" && element.props.children === labels.forget)!.props.onClick!();
-    expect(harness.forget).not.toHaveBeenCalled();
-    const tree = encryptionTree();
-    const sheet = find(tree, (element) => element.type === BottomSheet) as Sheet;
-    expect(sheet.props.open).toBe(true);
-    const cancel = find(sheet.props.footer, (element) => element.type === "button" && element.props.children === labels.cancel)!;
-    expect(sheet.props.initialFocusRef).toBe(cancel.props.ref);
-    expect(sheet.props.returnFocusRef).toBe(find(tree, (element) => element.type === "button" && element.props.children === labels.forget)!.props.ref);
-    cancel.props.onClick!();
-    expect((find(encryptionTree(), (element) => element.type === BottomSheet) as Sheet).props.open).toBe(false);
-    expect(harness.forget).not.toHaveBeenCalled();
-  });
-
-  it("clears device data only after explicit confirmation and preserves cleanup failure feedback", async () => {
-    const labels = getEncryptionMessages("zh-CN");
-    await find(encryptionTree(), (element) => element.type === "button" && element.props.children === labels.forget)!.props.onClick!();
-    expect(harness.forget).not.toHaveBeenCalled();
-    const sheet = find(encryptionTree(), (element) => element.type === BottomSheet) as Sheet;
-    harness.forget.mockRejectedValue(new Error("LOCAL_KEY_STORAGE_UNAVAILABLE"));
-    const confirm = find(sheet.props.footer, (element) => element.type === "button" && element.props.children !== labels.cancel)!;
-    await confirm.props.onClick!();
-    await vi.waitFor(() => expect(harness.forget).toHaveBeenCalledOnce());
-    const tree = encryptionTree();
-    expect(find(tree, (element) => element.type === "p" && element.props.children === labels.forgetFailed)).toBeDefined();
-    expect((find(tree, (element) => element.type === BottomSheet) as Sheet).props.open).toBe(false);
-    expect(harness.refresh).not.toHaveBeenCalled();
-  });
-});
-
 describe("identity password confirmation feedback", () => {
-  it("finishes reauthentication only after identity cleanup and never refreshes the revoked route", async () => {
-    let cleaned!: () => void;
-    harness.forget.mockImplementation(() => new Promise<void>((resolve) => { cleaned = resolve; }));
-    vi.stubGlobal("FormData", class extends NativeFormData { constructor() { super(); } });
-    const form = IdentityForm({ action: async () => ({ ok: true, data: { reauthenticate: true } }), labels: getMessages("zh-CN").identity, submitLabel: "Submit" });
-    const event = { preventDefault: vi.fn(), currentTarget: { reset: vi.fn() } } as unknown as Parameters<NonNullable<FormHTMLAttributes<HTMLFormElement>["onSubmit"]>>[0];
-    const pending = form.props.onSubmit!(event);
-    await vi.waitFor(() => expect(harness.forget).toHaveBeenCalledOnce());
-    expect(harness.finishReauthentication).not.toHaveBeenCalled();
-    cleaned();
-    await pending;
-    expect(harness.finishReauthentication).toHaveBeenCalledOnce();
-    expect(harness.refresh).not.toHaveBeenCalled();
-    expect(harness.replace).not.toHaveBeenCalled();
-  });
-
-  it("does not finalize browser authentication when local identity cleanup fails", async () => {
-    harness.forget.mockRejectedValue(new Error("LOCAL_KEY_STORAGE_UNAVAILABLE"));
+  it("clears browser state before finishing reauthentication and never refreshes the revoked route", async () => {
+    const order: string[] = [];
+    harness.clearState.mockImplementation(() => { order.push("clear"); });
+    harness.finishReauthentication.mockImplementation(async () => { order.push("finish"); });
     vi.stubGlobal("FormData", class extends NativeFormData { constructor() { super(); } });
     const form = IdentityForm({ action: async () => ({ ok: true, data: { reauthenticate: true } }), labels: getMessages("zh-CN").identity, submitLabel: "Submit" });
     const event = { preventDefault: vi.fn(), currentTarget: { reset: vi.fn() } } as unknown as Parameters<NonNullable<FormHTMLAttributes<HTMLFormElement>["onSubmit"]>>[0];
     await form.props.onSubmit!(event);
-    expect(harness.finishReauthentication).not.toHaveBeenCalled();
+    expect(order).toEqual(["clear", "finish"]);
     expect(harness.refresh).not.toHaveBeenCalled();
     expect(harness.replace).not.toHaveBeenCalled();
   });

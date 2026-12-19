@@ -18,7 +18,7 @@ export async function lockHouseholdMemberships(transaction: Prisma.TransactionCl
 async function householdContext(transaction: Prisma.TransactionClient, session: AppSessionUser) {
   await lockHouseholdMemberships(transaction, session.householdId);
   try {
-    return await resolveHouseholdContext(transaction, session, { lock: true, metadataOnly: true });
+    return await resolveHouseholdContext(transaction, session, { lock: true });
   } catch {
     throw new IdentityError("UNAUTHORIZED");
   }

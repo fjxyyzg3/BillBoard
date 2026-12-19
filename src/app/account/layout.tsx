@@ -8,7 +8,7 @@ import { getMessages } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n-server";
 import { isOpsAdminInstance } from "@/lib/ops/config";
 import { signOutAccountAction } from "./actions";
-import { EncryptionLogoutForm } from "@/components/encryption-lifecycle";
+import { AccountSignOutForm } from "@/components/browser-state-lifecycle";
 import { DesktopAccountSafety } from "@/components/desktop-account-safety";
 
 export default async function AccountLayout({ children }: { children: ReactNode }) {
@@ -23,7 +23,7 @@ export default async function AccountLayout({ children }: { children: ReactNode 
     <DesktopAccountSafety identity={JSON.stringify([session.id, session.householdId ?? "", session.memberId ?? ""])} locale={locale} />
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <Link className="flex min-h-11 items-center text-lg font-semibold text-[var(--bb-primary)]" href="/home">{messages.app.brand}</Link>
-      <div className="flex items-center gap-4"><LanguageToggle labels={messages.language} locale={locale} /><EncryptionLogoutForm action={signOutAccountAction} locale={locale}><button className="min-h-11 text-sm text-[var(--bb-muted)]" type="submit">{messages.identity.logout}</button></EncryptionLogoutForm></div>
+      <div className="flex items-center gap-4"><LanguageToggle labels={messages.language} locale={locale} /><AccountSignOutForm action={signOutAccountAction}><button className="min-h-11 text-sm text-[var(--bb-muted)]" type="submit">{messages.identity.logout}</button></AccountSignOutForm></div>
     </header>
     <IdentityAccountNav hasHousehold={Boolean(session.householdId && session.memberId)} labels={messages.identity} />
     {children}

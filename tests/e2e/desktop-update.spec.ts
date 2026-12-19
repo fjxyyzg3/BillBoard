@@ -201,7 +201,7 @@ test("rejects stale prepare requests after navigation and unknown native states"
   await expect.poll(async () => (await commands(page, "safety")).at(-1)?.ready).toBe(false);
 });
 
-test("reports Excel generation and encryption backup operations outside the app shell", async ({ page }) => {
+test("reports Excel generation and account-page safety heartbeats outside the app shell", async ({ page }) => {
   await nativeBridge(page);
   await login(page);
   await page.goto("/records");
@@ -220,25 +220,20 @@ test("reports Excel generation and encryption backup operations outside the app 
     await exporting.getByRole("button", { name: "取消", exact: true }).click();
   } finally { release(); }
   await page.goto("/account/household");
-  const settings = page.getByTestId("household-encryption-settings");
-  await expect(settings).not.toHaveAttribute("data-desktop-update-blocked", "true");
-  await settings.getByRole("button", { name: "开启加密", exact: true }).click();
-  await expect(settings.getByTestId("encryption-candidate")).toBeVisible();
-  await expect(settings).toHaveAttribute("data-desktop-update-blocked", "true");
-  await expect.poll(async () => (await commands(page, "safety")).at(-1)?.busy).toBe(true);
-  const code = await settings.getByTestId("encryption-candidate").locator("textarea[readonly]").inputValue();
-  await settings.getByTestId("encryption-candidate").locator('input[type="file"]').first().setInputFiles({ name: "code.json", mimeType: "application/json", buffer: Buffer.from(code) });
-  await expect(settings.getByText("已回读验证", { exact: false }).first()).toBeVisible();
-  await expect(settings).toHaveAttribute("data-desktop-update-blocked", "true");
+  await expect(page.getByRole("heading", { level: 1, name: "家庭成员", exact: true })).toBeVisible();
+  await expect.poll(async () => {
+    const latest = (await commands(page, "safety")).at(-1);
+    return latest ? { ready: latest.ready, busy: latest.busy, dirty: latest.dirty, identityLength: latest.identity ? JSON.parse(latest.identity).length : 0 } : null;
+  }).toEqual({ ready: true, busy: false, dirty: false, identityLength: 3 });
+  await page.getByLabel("受邀邮箱", { exact: true }).fill("invite-dirty-check@example.test");
+  await expect.poll(async () => (await commands(page, "safety")).at(-1)?.dirty).toBe(true);
   await page.evaluate(() => (window as FixtureWindow).desktopFixture.control({ type: "prepare", requestId: "account-page" }));
-  expect((await commands(page, "prepared")).at(-1)?.ready).toBe(false);
+  await expect.poll(async () => (await commands(page, "prepared")).at(-1)).toMatchObject({ requestId: "account-page", ready: false, dirty: true });
   await page.goto("/home");
-  await expect.poll(async () => (await commands(page, "safety")).at(-1)?.busy).toBe(true);
-  const updating = await download(page);
-  await updating.getByRole("checkbox").check();
-  await updating.getByRole("button", { name: "重启并安装", exact: true }).click();
-  await expect(updating.getByRole("alert")).toContainText("请先完成录音");
-  expect(await commands(page, "install")).toHaveLength(0);
+  await expect.poll(async () => {
+    const latest = (await commands(page, "safety")).at(-1);
+    return latest ? { ready: latest.ready, busy: latest.busy, dirty: latest.dirty } : null;
+  }).toEqual({ ready: true, busy: false, dirty: false });
 });
 
 test("automatic checks stay limited while manual checks may retry immediately", async ({ page }) => {

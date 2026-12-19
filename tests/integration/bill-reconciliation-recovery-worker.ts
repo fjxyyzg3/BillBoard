@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { physicalDb, db } from "@/lib/db";
-import { openKeyRing, parseHouseholdCode } from "@/lib/encryption/crypto";
-import { runEncryptionContext } from "@/lib/encryption/request-context";
+import { db } from "@/lib/db";
 import { applyBillReconciliation, queryBillReconciliationApplication } from "@/lib/reports/bill-reconciliation-application";
 import { reconciliationApplyInputSchema } from "@/lib/reports/bill-reconciliation-application-protocol";
 import { prepareBillReconciliation, buildBillReconciliationContent } from "@/lib/reports/bill-reconciliation-prepare";
@@ -16,7 +14,7 @@ const common = { database: z.string().regex(/^bb_recovery_(?:source|target)_[a-f
 const request = z.discriminatedUnion("operation", [
   z.object({ ...common, operation: z.enum(["apply", "apply-manual"]), ledgerId: id, expenseId: id, incomeId: id, requestId: id }).strict(),
   z.object({ ...common, operation: z.literal("apply-retention"), ledgerId: id, expenseId: id, incomeId: id, duplicateId: id, requestId: id }).strict(),
-  z.object({ ...common, operation: z.literal("query"), code: z.string().min(1).max(4096),
+  z.object({ ...common, operation: z.literal("query"),
     input: reconciliationApplyInputSchema, rejectedInput: reconciliationApplyInputSchema.optional(), closedInput: reconciliationApplyInputSchema.optional(),
   }).strict(),
 ]);
@@ -30,7 +28,7 @@ async function main() {
   const input = request.parse(JSON.parse(body));
   const url = new URL(process.env.DATABASE_URL ?? "");
   if (process.env.NODE_ENV === "production" || !["127.0.0.1", "localhost"].includes(url.hostname) || url.pathname !== `/${input.database}`) throw new Error("Recovery application worker requires its owned isolated database");
-  const [{ name }] = await physicalDb.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+  const [{ name }] = await db.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
   if (name !== input.database) throw new Error("Recovery application worker database identity mismatch");
   if (input.operation !== "query") {
     const manual = input.operation !== "apply";
@@ -62,28 +60,23 @@ async function main() {
     const rejected = rejectedInput ? await applyBillReconciliation(input.session, rejectedInput) : undefined;
     const closedInput = retention ? { ...applyInput, requestId: randomUUID() } : undefined;
     const closed = closedInput ? await queryBillReconciliationApplication(input.session, closedInput.requestId) : undefined;
-    const receipt = await physicalDb.billReconciliationApplication.findFirst({ where: { householdId: input.session.householdId, createdByMemberId: input.session.memberId, clientRequestId: input.requestId } });
-    return { input: applyInput, outcome, rejectedInput, rejected, closedInput, closed, receiptStatus: receipt?.status, auditCount: await physicalDb.ledgerAuditLog.count({ where: { householdId: input.session.householdId } }) };
+    const receipt = await db.billReconciliationApplication.findFirst({ where: { householdId: input.session.householdId, createdByMemberId: input.session.memberId, clientRequestId: input.requestId } });
+    return { input: applyInput, outcome, rejectedInput, rejected, closedInput, closed, receiptStatus: receipt?.status, auditCount: await db.ledgerAuditLog.count({ where: { householdId: input.session.householdId } }) };
   }
-  const config = await physicalDb.householdEncryption.findUniqueOrThrow({ where: { householdId: input.session.householdId } });
-  const code = parseHouseholdCode(input.code);
-  const ring = await openKeyRing(code, config.sealedKeyRing!);
-  code.secret = "";
-  const auditBefore = await physicalDb.ledgerAuditLog.count({ where: { householdId: input.session.householdId } });
-  const result = await runEncryptionContext({ session: { ...input.session, role: "OWNER" }, mode: "ENCRYPTED", configMode: "ENCRYPTED", revision: config.revision,
-    ring, expiresAt: Date.now() + 60_000, disposed: false, readOnly: false }, async () => ({
+  const auditBefore = await db.ledgerAuditLog.count({ where: { householdId: input.session.householdId } });
+  const result = {
     queried: await queryBillReconciliationApplication(input.session, input.input.requestId),
     replayed: await applyBillReconciliation(input.session, input.input),
     ...(input.rejectedInput ? { rejectedQueried: await queryBillReconciliationApplication(input.session, input.rejectedInput.requestId), rejectedReplayed: await applyBillReconciliation(input.session, input.rejectedInput) } : {}),
     ...(input.closedInput ? { closedQueried: await queryBillReconciliationApplication(input.session, input.closedInput.requestId), closedReplayed: await applyBillReconciliation(input.session, input.closedInput) } : {}),
     newAttempt: await applyBillReconciliation(input.session, { ...input.input, requestId: randomUUID() }),
-  }));
-  return { ...result, auditBefore, auditAfter: await physicalDb.ledgerAuditLog.count({ where: { householdId: input.session.householdId } }),
-    activeRequests: await physicalDb.billAnalysisRequest.count({ where: { householdId: input.session.householdId, status: { in: ["PREPARING", "RUNNING", "STOPPING"] } } }),
-    leases: await physicalDb.resourceLease.count({ where: { householdId: input.session.householdId } }) };
+  };
+  return { ...result, auditBefore, auditAfter: await db.ledgerAuditLog.count({ where: { householdId: input.session.householdId } }),
+    activeRequests: await db.billAnalysisRequest.count({ where: { householdId: input.session.householdId, status: { in: ["PREPARING", "RUNNING", "STOPPING"] } } }),
+    leases: await db.resourceLease.count({ where: { householdId: input.session.householdId } }) };
 }
 
 main().then((result) => { process.stdout.write(JSON.stringify(result)); }).catch((error: unknown) => {
   process.stderr.write(error instanceof Error ? `Recovery application worker failed (${error.name})` : "Recovery application worker failed");
   process.exitCode = 1;
-}).finally(() => physicalDb.$disconnect());
+}).finally(() => db.$disconnect());

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ThemeProvider } from "@/components/christmas-theme";
 import { ImportReviewHistoryGuard } from "@/components/import-review-history-guard";
-import { EncryptionLifecycle } from "@/components/encryption-lifecycle";
+import { BrowserStateLifecycle } from "@/components/browser-state-lifecycle";
 import { getMessages } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n-server";
 import { isOpsAdminInstance } from "@/lib/ops/config";
@@ -29,7 +29,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={locale}>
       <body className="min-h-screen bg-[var(--ios-bg)] text-[var(--ios-text)] antialiased">
         <ImportReviewHistoryGuard />
-        <EncryptionLifecycle />
+        <BrowserStateLifecycle />
         <ThemeProvider initialTheme={theme}>{children}</ThemeProvider>
       </body>
     </html>

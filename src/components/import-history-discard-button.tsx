@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { discardPendingImportDraft } from "@/app/(app)/records/import/history/actions";
-import { invokeEncryptedAction } from "@/lib/encryption/client";
 import { getMessages, type Locale } from "@/lib/i18n";
 
 type Props = {
@@ -26,7 +25,7 @@ export function ImportHistoryDiscardButton({ draftId, locale }: Props) {
     setSubmitting(true);
     setErrorCode(null);
     try {
-      const result = await invokeEncryptedAction(discardPendingImportDraft, draftId);
+      const result = await discardPendingImportDraft(draftId);
       if (!result.success) {
         setErrorCode(result.error);
         setConfirming(false);

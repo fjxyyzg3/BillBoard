@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Prisma, PrismaClient } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
 import ExcelJS from "exceljs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -332,12 +332,11 @@ describe("manual reconciliation", () => {
     expect(await raw.ledgerAuditLog.count({ where: { householdId: f.session.householdId } })).toBe(0);
   });
 
-  it.each(["archived", "processing", "revoked", "encryption"])("refuses manual changes when %s", async (state) => {
+  it.each(["archived", "processing", "revoked"])("refuses manual changes when %s", async (state) => {
     const f = await fixture();
     if (state === "archived") await archiveLedger(f);
     if (state === "processing") await raw.billAnalysisReport.update({ where: { id: f.report.id }, data: { activeRequestId: "synthetic-scan" } });
     if (state === "revoked") await raw.appSession.update({ where: { id: f.session.appSessionId }, data: { revokedAt: new Date() } });
-    if (state === "encryption") await raw.householdEncryption.create({ data: { householdId: f.session.householdId, mode: "ENCRYPTED", revision: 1 } });
     const { applyBillReconciliation } = await import("@/lib/reports/bill-reconciliation-application");
     expect((await applyBillReconciliation(f.session, f.input)).status).not.toBe("success");
     expect((await applyBillReconciliation(f.session, { ...retentionInput(f), requestId: randomUUID() })).status).not.toBe("success");
@@ -379,37 +378,17 @@ describe("manual reconciliation", () => {
     }
   });
 
-  it("applies manual groups while encrypted and bounds receipt ciphertext before opening it", async () => {
+  it("bounds persisted receipt definitions before loading them", async () => {
     const f = await fixture();
-    const { createHouseholdCode, createKeyRing, sealKeyRing, openKeyRing } = await import("@/lib/encryption/crypto");
-    const { encryptRow, protectedFields } = await import("@/lib/encryption/protected-models");
-    const { runEncryptionContext } = await import("@/lib/encryption/request-context");
-    const code = createHouseholdCode(f.session.householdId), ring = createKeyRing(code), sealedKeyRing = await sealKeyRing(code, ring);
-    for (const model of ["transaction", "ledger", "billAnalysisReport"] as const) {
-      const rows = await (raw[model].findMany as (args: unknown) => Promise<Array<Record<string, unknown>>>)({ where: { householdId: f.session.householdId } });
-      for (const row of rows) {
-        const encoded = await encryptRow(model, row, ring, f.session.householdId, f.rows[0].categoryId);
-        const data = Object.fromEntries([...protectedFields[model], "encryptedPayload", "encryptionRevision", "updatedAt"].map((field) => [field, encoded[field]]));
-        if (model === "billAnalysisReport") { data.definition = Prisma.DbNull; data.content = Prisma.DbNull; }
-        await (raw[model].update as (args: unknown) => Promise<unknown>)({ where: { id: row.id }, data });
-      }
-    }
-    await raw.householdEncryption.create({ data: { householdId: f.session.householdId, mode: "ENCRYPTED", revision: 1, generation: code.generation, keyVersion: code.keyVersion, sealedKeyRing } });
-    const run = async <T>(work: () => Promise<T>) => runEncryptionContext({ session: { ...f.session, role: "OWNER" }, mode: "ENCRYPTED", configMode: "ENCRYPTED", revision: 1,
-      ring: await openKeyRing(code, sealedKeyRing), expiresAt: Date.now() + 60_000, disposed: false, readOnly: false }, work);
-    try {
-      const { applyBillReconciliation, queryBillReconciliationApplication } = await import("@/lib/reports/bill-reconciliation-application");
-      const { readBillAnalysisReport } = await import("@/lib/reports/bill-analysis-store");
-      const outcome = await run(() => applyBillReconciliation(f.session, f.input));
-      expect(outcome).toMatchObject({ status: "success", version: 2 });
-      expect(await run(() => queryBillReconciliationApplication(f.session, f.input.requestId))).toEqual(outcome);
-      expect(await run(() => readBillAnalysisReport(f.session, { reportId: f.report.id }))).toMatchObject({ manualReview: { records: [{ ref: "r1", status: "handled" }, { ref: "r2", status: "handled" }, { ref: "r3", status: "available" }, { ref: "r4", status: "available" }] } });
-      const receipt = await raw.billReconciliationApplication.findFirstOrThrow({ where: { householdId: f.session.householdId } });
-      expect(receipt.definition).toBeNull();
-      expect(receipt.encryptedPayload).toMatch(/^BBE1\./);
-      await raw.billReconciliationApplication.update({ where: { id: receipt.id }, data: { encryptedPayload: "x".repeat(4 * 1024 * 1024) } });
-      await expect(run(() => readBillAnalysisReport(f.session, { reportId: f.report.id }))).rejects.toMatchObject({ code: "TOO_LARGE" });
-    } finally { code.secret = ""; for (const key of ring.keys) key.secret = ""; }
+    const { applyBillReconciliation, queryBillReconciliationApplication } = await import("@/lib/reports/bill-reconciliation-application");
+    const { readBillAnalysisReport } = await import("@/lib/reports/bill-analysis-store");
+    const outcome = await applyBillReconciliation(f.session, f.input);
+    expect(outcome).toMatchObject({ status: "success", version: 2 });
+    expect(await queryBillReconciliationApplication(f.session, f.input.requestId)).toEqual(outcome);
+    expect(await readBillAnalysisReport(f.session, { reportId: f.report.id })).toMatchObject({ manualReview: { records: [{ ref: "r1", status: "handled" }, { ref: "r2", status: "handled" }, { ref: "r3", status: "available" }, { ref: "r4", status: "available" }] } });
+    const receipt = await raw.billReconciliationApplication.findFirstOrThrow({ where: { householdId: f.session.householdId } });
+    await raw.billReconciliationApplication.update({ where: { id: receipt.id }, data: { definition: { ...(receipt.definition as Record<string, unknown>), padding: "x".repeat(1024 * 1024 + 1) } } });
+    await expect(readBillAnalysisReport(f.session, { reportId: f.report.id })).rejects.toMatchObject({ code: "TOO_LARGE" });
   });
 
   it("does not resurrect a manually removed imported transaction on reimport", async () => {

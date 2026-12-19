@@ -34,11 +34,12 @@ test("IPC requires the active WebContents main frame and current trusted documen
   assert.equal(policy.isTrustedSender({ sender: contents, senderFrame: frame }, contents, origin), false);
 });
 
-test("only user-requested microphone, camera and clipboard writes are eligible", () => {
+test("only user-requested microphone access is eligible", () => {
   assert.equal(typeof policy.allowedPermission, "function", "Missing permission allowlist");
   assert.equal(policy.allowedPermission("media", { mediaTypes: ["audio"], isMainFrame: true, requestingUrl: `${origin}/add` }, origin), true);
-  assert.equal(policy.allowedPermission("media", { mediaTypes: ["video"], isMainFrame: true, requestingUrl: `${origin}/account/household` }, origin), true);
-  for (const permission of ["display-capture", "notifications", "geolocation", "midi", "fileSystem", "clipboard-read", "unknown"]) {
+  assert.equal(policy.allowedPermission("media", { mediaTypes: ["video"], isMainFrame: true, requestingUrl: `${origin}/account/household` }, origin), false);
+  assert.equal(policy.allowedPermission("media", { mediaTypes: ["audio", "video"], isMainFrame: true, requestingUrl: `${origin}/add` }, origin), false);
+  for (const permission of ["clipboard-sanitized-write", "display-capture", "notifications", "geolocation", "midi", "fileSystem", "clipboard-read", "unknown"]) {
     assert.equal(policy.allowedPermission(permission, { isMainFrame: true, requestingUrl: origin }, origin), false);
   }
   assert.equal(policy.allowedPermission("media", { mediaTypes: ["audio"], isMainFrame: false, requestingUrl: origin }, origin), false);
@@ -60,6 +61,5 @@ test("runtime configuration has a fixed product, Ed25519 public key and isolated
 test("download names cannot become executable or escape the selected file location", () => {
   assert.equal(typeof policy.safeDownloadName, "function", "Missing file-save policy");
   assert.equal(policy.safeDownloadName("billboard-records_2026.xlsx"), "billboard-records_2026.xlsx");
-  assert.equal(policy.safeDownloadName("billboard-recovery.json"), "billboard-recovery.json");
-  for (const value of ["../secret.json", "C:\\private\\key.json", "installer.exe", "payload.xlsx.exe", "file:stream.json", "CON.json", "hidden.json "]) assert.equal(policy.safeDownloadName(value), null);
+  for (const value of ["billboard-recovery.json", "billboard-code.txt", "../secret.xlsx", "C:\\private\\export.xlsx", "installer.exe", "payload.xlsx.exe", "file:stream.xlsx", "CON.xlsx", "hidden.xlsx "]) assert.equal(policy.safeDownloadName(value), null);
 });

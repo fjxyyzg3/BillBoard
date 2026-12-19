@@ -11,7 +11,6 @@ import { AddView } from "@/app/(app)/add/view";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/account/actions", () => ({ finishReauthenticationAction: vi.fn() }));
-vi.mock("@/lib/encryption/request", () => ({ getHouseholdEncryptionStatus: async () => ({ mode: "UNENCRYPTED", revision: 0, generation: null, keyVersion: 0, isOwner: false, operation: null }) }));
 vi.mock("@prisma/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@prisma/client")>()),
   AppEventType: { PAGE_VIEW: "PAGE_VIEW" },

@@ -1,7 +1,5 @@
 "use client";
 
-import { appendEncryption, clearClientDraft, encryptionClientGeneration, getClientEncryption, readClientDraft, writeClientDraft } from "@/lib/encryption/client";
-
 import { CalendarDays, ChevronDown, ChevronUp, FileText, UserRound } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
@@ -24,7 +22,7 @@ import {
 import { IosDateTimeInput } from "@/components/ios-datetime-input";
 import styles from "./finance-b2.module.css";
 import { useAmountVisibility } from "@/components/amount-visibility-provider";
-import { getEncryptionMessages, getMessages, getValidationMessage, type Locale, type Messages } from "@/lib/i18n";
+import { getMessages, getValidationMessage, type Locale, type Messages } from "@/lib/i18n";
 import { formatFen, getAmountExpressionPreviewFen, parseAmountInput } from "@/lib/money";
 import { MASKED_AMOUNT_TEXT } from "@/lib/privacy/amount-visibility";
 import type { DefaultCategoryIds } from "@/lib/transactions/category-preferences";
@@ -179,12 +177,29 @@ function SlowSavingNotice({ message }: { message: string }) {
   );
 }
 
-async function writeDraft(storageKey: string, draft: TransactionDraft) {
-  return writeClientDraft(storageKey, serializeTransactionDraft(draft));
+function readDraft(storageKey: string) {
+  try {
+    return window.sessionStorage.getItem(storageKey);
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(storageKey: string, draft: TransactionDraft) {
+  try {
+    window.sessionStorage.setItem(storageKey, serializeTransactionDraft(draft));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function clearDraft(storageKey: string) {
-  clearClientDraft(storageKey);
+  try {
+    window.sessionStorage.removeItem(storageKey);
+  } catch {
+    // Ignore restricted sessionStorage.
+  }
 }
 
 function buildActionFormData(draft: TransactionDraft, locale: Locale) {
@@ -311,93 +326,76 @@ export function TransactionForm({
   useEffect(() => {
     if (restoredRef.current) return;
     restoredRef.current = true;
-    void (async () => {
-      const generation = encryptionClientGeneration();
-      let blocked = false;
-      const stripCopyQuery = () => {
-        if (typeof window === "undefined" || !window.location?.href || !window.history?.replaceState) return;
-        const currentUrl = new URL(window.location.href);
-        if (!currentUrl.searchParams.has("copyFrom")) return;
-        currentUrl.searchParams.delete("copyFrom");
-        if (context?.ledgerId) {
-          currentUrl.searchParams.set("entryLedger", context.ledgerId);
-        }
-        const nextSearch = currentUrl.searchParams.toString();
-        const nextPath = `${currentUrl.pathname}${nextSearch ? `?${nextSearch}` : ""}${currentUrl.hash}`;
-        window.history.replaceState(window.history.state, "", nextPath);
-      };
-      try {
-        const legacyKey = getTransactionDraftStorageKey(currentMemberId);
-        const serialized = await readClientDraft(storageKey) ?? (context ? await readClientDraft(legacyKey) : null);
-        if (!mountedRef.current || generation !== encryptionClientGeneration()) return;
-        const restored = serialized
-          ? parseTransactionDraft(serialized, {
-              currentMemberId, context, legacyDefaultLedgerId, categories, defaultCategoryIds,
-              fallbackOccurredAt: initialOccurredAt,
-              householdMemberIds: householdMembers.map((member) => member.id),
-            })
-          : null;
-        if (serialized && !restored) {
-          clearDraft(storageKey);
-        }
-        if (restored?.status === "awaiting-confirmation") {
-          const persisted = await writeDraft(storageKey, restored);
-          if (persisted && context) clearClientDraft(legacyKey);
-          if (!mountedRef.current) return;
-          setPayload(restored.payload);
-          setIsNoteExpanded(restored.payload.note.length > 0);
-          setSubmissionDraft(restored);
-          setPhase("unknown");
-          stripCopyQuery();
-          return;
-        }
-        if (initialCopy) {
-          const copiedPayload: TransactionPayload = {
-            type: initialCopy.type,
-            amount: initialCopy.amount,
-            categoryId: initialCopy.categoryId,
-            actorMemberId: initialCopy.actorMemberId,
-            occurredAt: initialCopy.occurredAt,
-            note: initialCopy.note,
-          };
-          const copiedDraft: TransactionDraft = {
-            ...(context ? { version: 2 as const, context } : { version: 1 as const }),
-            memberId: currentMemberId,
-            payload: copiedPayload,
-            clientRequestId: null,
-            status: "draft",
-            savedAt: new Date().toISOString(),
-          };
-          const persisted = await writeDraft(storageKey, copiedDraft);
-          if (persisted && context) clearClientDraft(legacyKey);
-          if (!mountedRef.current) return;
-          setPayload(copiedPayload);
-          setIsNoteExpanded(copiedPayload.note.length > 0);
-          stripCopyQuery();
-          return;
-        }
-        stripCopyQuery();
-        if (!restored) return;
-        const persisted = await writeDraft(storageKey, restored);
-        if (persisted && context) clearClientDraft(legacyKey);
-        if (!mountedRef.current) return;
+    const stripCopyQuery = () => {
+      if (typeof window === "undefined" || !window.location?.href || !window.history?.replaceState) return;
+      const currentUrl = new URL(window.location.href);
+      if (!currentUrl.searchParams.has("copyFrom")) return;
+      currentUrl.searchParams.delete("copyFrom");
+      if (context?.ledgerId) {
+        currentUrl.searchParams.set("entryLedger", context.ledgerId);
+      }
+      const nextSearch = currentUrl.searchParams.toString();
+      const nextPath = `${currentUrl.pathname}${nextSearch ? `?${nextSearch}` : ""}${currentUrl.hash}`;
+      window.history.replaceState(window.history.state, "", nextPath);
+    };
+    try {
+      const legacyKey = getTransactionDraftStorageKey(currentMemberId);
+      const serialized = readDraft(storageKey) ?? (context ? readDraft(legacyKey) : null);
+      const restored = serialized
+        ? parseTransactionDraft(serialized, {
+            currentMemberId, context, legacyDefaultLedgerId, categories, defaultCategoryIds,
+            fallbackOccurredAt: initialOccurredAt,
+            householdMemberIds: householdMembers.map((member) => member.id),
+          })
+        : null;
+      if (serialized && !restored) {
+        clearDraft(storageKey);
+      }
+      if (restored?.status === "awaiting-confirmation") {
+        const persisted = writeDraft(storageKey, restored);
+        if (persisted && context) clearDraft(legacyKey);
         setPayload(restored.payload);
         setIsNoteExpanded(restored.payload.note.length > 0);
-      } catch (error) {
-        // Preserve an unreadable draft and its UUID until protected storage is available.
-        if ((error instanceof Error && error.message === "PROTECTED_DRAFT_UNAVAILABLE") || getClientEncryption()?.status.mode !== "UNENCRYPTED") {
-          blocked = true;
-          if (mountedRef.current) {
-            setActionError(getEncryptionMessages(locale).pendingStorageUnavailable);
-            stripCopyQuery();
-          }
-        }
-      } finally {
-        if (mountedRef.current) setIsReady(!blocked);
+        setSubmissionDraft(restored);
+        setPhase("unknown");
+        stripCopyQuery();
+        return;
       }
-    })();
+      if (initialCopy) {
+        const copiedPayload: TransactionPayload = {
+          type: initialCopy.type,
+          amount: initialCopy.amount,
+          categoryId: initialCopy.categoryId,
+          actorMemberId: initialCopy.actorMemberId,
+          occurredAt: initialCopy.occurredAt,
+          note: initialCopy.note,
+        };
+        const copiedDraft: TransactionDraft = {
+          ...(context ? { version: 2 as const, context } : { version: 1 as const }),
+          memberId: currentMemberId,
+          payload: copiedPayload,
+          clientRequestId: null,
+          status: "draft",
+          savedAt: new Date().toISOString(),
+        };
+        const persisted = writeDraft(storageKey, copiedDraft);
+        if (persisted && context) clearDraft(legacyKey);
+        setPayload(copiedPayload);
+        setIsNoteExpanded(copiedPayload.note.length > 0);
+        stripCopyQuery();
+        return;
+      }
+      stripCopyQuery();
+      if (!restored) return;
+      const persisted = writeDraft(storageKey, restored);
+      if (persisted && context) clearDraft(legacyKey);
+      setPayload(restored.payload);
+      setIsNoteExpanded(restored.payload.note.length > 0);
+    } finally {
+      setIsReady(true);
+    }
   }, [categories, currentMemberId, context, defaultCategoryIds, initialCopy, legacyDefaultLedgerId,
-    householdMembers, initialOccurredAt, locale, storageKey]);
+    householdMembers, initialOccurredAt, storageKey]);
 
   function persistEditablePayload(nextPayload: TransactionPayload) {
     const nextDraft: TransactionDraft = {
@@ -409,7 +407,7 @@ export function TransactionForm({
       savedAt: new Date().toISOString(),
     };
 
-    void writeDraft(storageKey, nextDraft);
+    writeDraft(storageKey, nextDraft);
   }
 
   function updatePayload(nextPayload: TransactionPayload) {
@@ -473,16 +471,11 @@ export function TransactionForm({
 
     void (async () => {
       try {
-        const persisted = await writeDraft(storageKey, draft);
-        if (getClientEncryption()?.status.mode !== undefined && getClientEncryption()?.status.mode !== "UNENCRYPTED" && !persisted) {
-          setActionError(getMessages(locale).actions.couldNotSave);
-          setPhase("unknown");
-          return;
-        }
+        writeDraft(storageKey, draft);
         if (!ownsResponse()) return;
         const result = await submitTransaction(
           initialCreateTransactionState,
-          appendEncryption(buildActionFormData(draft, locale)),
+          buildActionFormData(draft, locale),
         );
         if (!ownsResponse()) return;
 

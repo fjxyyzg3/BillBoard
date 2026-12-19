@@ -56,7 +56,13 @@ test("the complete help guide is public, readable before downloads finish, and b
     expect(response?.status()).toBe(200);
     await expect(page).toHaveURL(/\/help$/);
     await expect(page.getByRole("heading", { level: 1, name: "使用教程与下载" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "家庭加密与恢复" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "账号、登录会话与隐私" })).toBeVisible();
+    await expect(page.locator("#feature-security")).toHaveCount(0);
+    await expect(page.locator("#encryption")).toHaveCount(0);
+    await expect(page.locator("#feature-entry")).toBeVisible();
+    await expect(page.locator("#feature-import")).toBeVisible();
+    await expect(page.locator("#feature-reports")).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "教程目录" }).locator('a[href="#faq"]')).toHaveText(/09\s*客户端更新与常见问题/);
     await expect(page.getByText("正在读取安装包信息…", { exact: true })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "教程目录" })).toBeVisible();
   } finally {
@@ -68,7 +74,10 @@ test("the complete help guide is public, readable before downloads finish, and b
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole("button", { name: "切换语言", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Guide and downloads" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Household encryption and recovery" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Account, sessions, and privacy" })).toBeVisible();
+  await expect(page.locator("#feature-security")).toHaveCount(0);
+  await expect(page.locator("#encryption")).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Guide contents" }).locator('a[href="#faq"]')).toHaveText(/09\s*Client updates and common questions/);
   await expect(page.getByRole("link", { name: "Download Android APK", exact: true })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
 });
@@ -175,7 +184,7 @@ test("metadata failure keeps the guide readable and can be retried", async ({ pa
     : route.abort("failed"));
   await page.goto("/help");
   await expect(page.getByText("安装包信息暂时无法读取，教程仍可继续阅读。", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "家庭加密与恢复" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "账号、登录会话与隐私" })).toBeVisible();
   recovered = true;
   await page.getByRole("button", { name: "重新读取安装包", exact: true }).click();
   await expect(page.getByRole("link", { name: "下载 Android APK", exact: true })).toBeVisible();

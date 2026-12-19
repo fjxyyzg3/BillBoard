@@ -5,7 +5,7 @@ import { parseReconciliationApplyInput } from "@/lib/reports/bill-reconciliation
 const state = vi.hoisted(() => ({
   session: { id: "account", householdId: "household", memberId: "member", appSessionId: "session", role: "OWNER" },
   generate: vi.fn(), query: vi.fn(), cancel: vi.fn(), read: vi.fn(), list: vi.fn(), entries: vi.fn(), abort: vi.fn(), apply: vi.fn(), queryApplication: vi.fn(), trackingFails: false,
-  tracked: [] as Promise<void>[], contexts: [] as Array<{ disposed: boolean }>, readOptions: [] as Array<{ readOnly?: boolean }>,
+  tracked: [] as Promise<void>[],
 }));
 vi.mock("next/server", () => ({ after: (completion: Promise<void>) => {
   if (state.trackingFails) throw new Error("Tracking unavailable");
@@ -13,22 +13,6 @@ vi.mock("next/server", () => ({ after: (completion: Promise<void>) => {
 } }));
 vi.mock("@/lib/auth/session", () => ({ requireAppSession: async () => state.session }));
 vi.mock("@/lib/i18n-server", () => ({ getServerLocale: async () => "zh-CN" }));
-vi.mock("@/lib/encryption/request", () => ({
-  parseEncryptionInput: (input: unknown) => input,
-  withHouseholdEncryption: async (_input: unknown, work: (session: typeof state.session) => Promise<unknown>, options: { readOnly?: boolean }) => {
-    state.readOptions.push(options);
-    return work(state.session);
-  },
-}));
-vi.mock("@/lib/reports/bill-analysis-task-context", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/reports/bill-analysis-task-context")>();
-  return { ...actual, createBillAnalysisTaskContext: async () => {
-    const context = { session: state.session, mode: "UNENCRYPTED", configMode: "UNENCRYPTED", revision: 0,
-      ring: null, expiresAt: Date.now() + 600_000, disposed: false, readOnly: false };
-    state.contexts.push(context);
-    return context;
-  } };
-});
 vi.mock("@/lib/reports/bill-analysis-service", () => ({
   generateBillAnalysis: (...args: unknown[]) => state.generate(...args),
   billAnalysisErrorCode: (error: unknown) => error instanceof Error && error.message === "Unauthorized" ? "UNAUTHORIZED" : "UNAVAILABLE",
@@ -55,7 +39,7 @@ function request(body: unknown, headers: Record<string, string> = {}, signal?: A
 }
 beforeEach(async () => {
   await Promise.all(state.tracked);
-  vi.clearAllMocks(); state.trackingFails = false; state.tracked = []; state.contexts = []; state.readOptions = [];
+  vi.clearAllMocks(); state.trackingFails = false; state.tracked = [];
   state.generate.mockImplementation(async (_session, input, _signal, emit) => {
     emit({ type: "progress", requestId: input.requestId, phase: "preparing" });
     return { requestId: input.requestId, status: "success", reportId: "report", generation: 1 };
@@ -117,19 +101,16 @@ describe("analysis POST submission and observation boundary", () => {
     try {
       const response = await POST(request({ operation: "generate", requestId, scope, locale: "zh-CN" }, {}, client.signal));
       expect(await response.json()).toEqual({ result: { requestId, status: "processing" } });
-      expect(state.contexts[0].disposed).toBe(false);
       client.abort();
       expect(executionSignal?.aborted).toBe(false);
     } finally { finish(); await Promise.all(state.tracked); }
-    expect(state.contexts[0].disposed).toBe(true);
   });
 
-  it("tracks cleanup before executing and disposes its context if tracking registration fails", async () => {
+  it("tracks cleanup before executing and returns 503 if tracking registration fails", async () => {
     state.trackingFails = true;
     const response = await POST(request({ operation: "generate", requestId: randomUUID(), scope, locale: "zh-CN" }));
     expect(response.status).toBe(503);
     expect(state.generate).not.toHaveBeenCalled();
-    expect(state.contexts[0].disposed).toBe(true);
   });
 
   it("runs one local execution for repeated UUIDs and rejects changed input", async () => {
@@ -147,14 +128,12 @@ describe("analysis POST submission and observation boundary", () => {
       expect(await (await POST(request(body))).json()).toEqual({ result: { requestId, status: "processing" } });
       expect(await (await POST(request({ ...body, scope: { ...scope, period: "2026-09" } }))).json()).toEqual({ result: { requestId, status: "error", error: "CONFLICT" } });
       expect(state.generate).toHaveBeenCalledTimes(1);
-      expect(state.contexts.map((context) => context.disposed)).toEqual([false, true, true]);
     } finally { finish(); await Promise.all(state.tracked); }
   });
 
   it("discovers family entries through a read-only operation without closing UUIDs", async () => {
     const response = await POST(request({ operation: "entries" }));
     expect(await response.json()).toEqual({ entries: [], cursor: null, active: null });
-    expect(state.readOptions).toEqual([{ readOnly: true, receiptQuery: false }]);
     expect(state.query).not.toHaveBeenCalled();
     expect(state.cancel).not.toHaveBeenCalled();
     expect(state.generate).not.toHaveBeenCalled();

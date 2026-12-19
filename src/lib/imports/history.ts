@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import {
   ImportDraftRowStatus,
   ImportDraftStatus,
@@ -7,11 +6,7 @@ import {
   UserStatus,
 } from "@prisma/client";
 import { resolveHouseholdContext, type HouseholdSession } from "@/lib/auth/household-context";
-import { db, physicalDb } from "@/lib/db";
-import { encryptionDatabase } from "@/lib/encryption/database";
-import { financialSnapshotOptions, MAX_FINANCIAL_SCAN_BYTES } from "@/lib/encryption/financial-queries";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
-import { EncryptionRequestError } from "@/lib/encryption/types";
+import { db } from "@/lib/db";
 import {
   getDuplicateCandidatesConfidence,
   toDuplicateCandidates,
@@ -21,7 +16,6 @@ import type { ImportSource } from "@/lib/imports/types";
 export const IMPORT_HISTORY_PAGE_SIZE = 20;
 export const IMPORT_PENDING_PREVIEW_LIMIT = 3;
 export const MAX_IMPORT_DRAFT_ID_LENGTH = 128;
-const ENCRYPTED_SCAN_BATCH_SIZE = 500;
 
 export type PendingImportDraftCounts = {
   total: number;
@@ -71,7 +65,7 @@ export type CompletedImportDraftItem = {
 
 /**
  * Internal server-only query descriptor for filtering records/exports by a completed import batch.
- * Never pass this object or its `fingerprints` set to client DTOs or `encodeViewData`.
+ * Never pass this object to client DTOs or page props.
  */
 export type CompletedImportBatchQuery = {
   draftId: string;
@@ -85,7 +79,7 @@ export type CompletedImportBatchQuery = {
 };
 
 /**
- * Pure-scalar banner DTO safe for SSR props and encrypted `encodeViewData`.
+ * Pure-scalar banner DTO safe for SSR props.
  */
 export type ImportBatchBanner = {
   draftId: string;
@@ -270,133 +264,7 @@ function mapCompletedDraftItem(
   };
 }
 
-async function computeEncryptedDraftCounts(
-  tx: Prisma.TransactionClient,
-  input: {
-    householdId: string;
-    pendingDrafts: DraftHeaderRow[];
-    completedDrafts: DraftHeaderRow[];
-  },
-): Promise<{
-  pendingCounts: Map<string, PendingImportDraftCounts>;
-  completedCounts: Map<string, CompletedImportDraftCounts>;
-}> {
-  const pendingCounts = new Map<string, PendingImportDraftCounts>(
-    input.pendingDrafts.map((draft) => [draft.id, emptyPendingCounts()]),
-  );
-  const completedCounts = new Map<string, CompletedImportDraftCounts>(
-    input.completedDrafts.map((draft) => [draft.id, emptyCompletedCounts()]),
-  );
-  const completedSourceByDraftId = new Map<string, string>(
-    input.completedDrafts.map((draft) => [draft.id, draft.source]),
-  );
-  const allDraftIds = [
-    ...input.pendingDrafts.map((draft) => draft.id),
-    ...input.completedDrafts.map((draft) => draft.id),
-  ];
-
-  if (allDraftIds.length === 0) {
-    return { pendingCounts, completedCounts };
-  }
-
-  // Track (source, sourceFingerprint) -> draftIds for completed drafts on this page.
-  const completedFingerprintToDraftIds = new Map<string, Set<string>>();
-  let afterRowId: string | undefined;
-  let byteCount = 0;
-
-  while (true) {
-    const chunk = await tx.importDraftRow.findMany({
-      where: {
-        draftId: { in: allDraftIds },
-        ...(afterRowId ? { id: { gt: afterRowId } } : {}),
-      },
-      orderBy: { id: "asc" },
-      take: ENCRYPTED_SCAN_BATCH_SIZE,
-      select: {
-        id: true,
-        draftId: true,
-        status: true,
-        userDecision: true,
-        sourceFingerprint: true,
-        duplicateCandidates: true,
-      },
-    });
-    byteCount += Buffer.byteLength(JSON.stringify(chunk), "utf8");
-    if (byteCount > MAX_FINANCIAL_SCAN_BYTES) {
-      throw new EncryptionRequestError("ENCRYPTION_BUDGET");
-    }
-
-    for (const row of chunk) {
-      const pending = pendingCounts.get(row.draftId);
-      if (pending) {
-        const confidence =
-          row.status === ImportDraftRowStatus.POSSIBLE_DUPLICATE
-            ? getDuplicateCandidatesConfidence(toDuplicateCandidates(row.duplicateCandidates))
-            : null;
-        addPendingRowStats(pending, row.status, row.userDecision, confidence);
-        continue;
-      }
-
-      const completed = completedCounts.get(row.draftId);
-      if (completed) {
-        addCompletedRowStats(completed, row.status, row.userDecision);
-        if (isImportedBatchRow(row.status, row.userDecision) && row.sourceFingerprint) {
-          const source = completedSourceByDraftId.get(row.draftId);
-          if (source) {
-            const key = `${source}\0${row.sourceFingerprint}`;
-            const set = completedFingerprintToDraftIds.get(key) ?? new Set<string>();
-            set.add(row.draftId);
-            completedFingerprintToDraftIds.set(key, set);
-          }
-        }
-      }
-    }
-
-    if (chunk.length < ENCRYPTED_SCAN_BATCH_SIZE) break;
-    afterRowId = chunk[chunk.length - 1]!.id;
-  }
-
-  if (completedFingerprintToDraftIds.size > 0) {
-    let afterTxId: string | undefined;
-    while (true) {
-      const chunk = await tx.transaction.findMany({
-        where: {
-          householdId: input.householdId,
-          deletedAt: null,
-          ...(afterTxId ? { id: { gt: afterTxId } } : {}),
-        },
-        orderBy: { id: "asc" },
-        take: ENCRYPTED_SCAN_BATCH_SIZE,
-        select: {
-          id: true,
-          source: true,
-          sourceFingerprint: true,
-        },
-      });
-      byteCount += Buffer.byteLength(JSON.stringify(chunk), "utf8");
-      if (byteCount > MAX_FINANCIAL_SCAN_BYTES) {
-        throw new EncryptionRequestError("ENCRYPTION_BUDGET");
-      }
-
-      for (const txRow of chunk) {
-        if (!txRow.source || !txRow.sourceFingerprint) continue;
-        const draftIds = completedFingerprintToDraftIds.get(`${txRow.source}\0${txRow.sourceFingerprint}`);
-        if (!draftIds) continue;
-        for (const draftId of draftIds) {
-          const counts = completedCounts.get(draftId);
-          if (counts) counts.activeTransactionCount += 1;
-        }
-      }
-
-      if (chunk.length < ENCRYPTED_SCAN_BATCH_SIZE) break;
-      afterTxId = chunk[chunk.length - 1]!.id;
-    }
-  }
-
-  return { pendingCounts, completedCounts };
-}
-
-async function computeUnencryptedDraftCounts(
+async function computeDraftCounts(
   tx: Prisma.TransactionClient,
   input: {
     householdId: string;
@@ -508,10 +376,7 @@ export async function listPendingImportDraftPreviews(
   limit = IMPORT_PENDING_PREVIEW_LIMIT,
 ): Promise<{ totalPendingCount: number; drafts: PendingImportDraftItem[] }> {
   const safeLimit = Number.isSafeInteger(limit) && limit > 0 ? limit : IMPORT_PENDING_PREVIEW_LIMIT;
-  const encrypted = isEncryptedRequest();
-  const txOptions = encrypted
-    ? financialSnapshotOptions
-    : { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 15_000 };
+  const txOptions = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 15_000 };
 
   return db.$transaction(async (tx) => {
     await resolveHouseholdContext(tx, sessionUser);
@@ -536,17 +401,11 @@ export async function listPendingImportDraftPreviews(
       select: draftHeaderSelect,
     });
 
-    const { pendingCounts } = encrypted
-      ? await computeEncryptedDraftCounts(tx, {
-          householdId: sessionUser.householdId,
-          pendingDrafts,
-          completedDrafts: [],
-        })
-      : await computeUnencryptedDraftCounts(tx, {
-          householdId: sessionUser.householdId,
-          pendingDrafts,
-          completedDrafts: [],
-        });
+    const { pendingCounts } = await computeDraftCounts(tx, {
+      householdId: sessionUser.householdId,
+      pendingDrafts,
+      completedDrafts: [],
+    });
 
     return {
       totalPendingCount,
@@ -567,10 +426,7 @@ export async function listImportHistory(
   pageCount: number;
   totalCompleted: number;
 }> {
-  const encrypted = isEncryptedRequest();
-  const txOptions = encrypted
-    ? financialSnapshotOptions
-    : { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 15_000 };
+  const txOptions = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 15_000 };
 
   return db.$transaction(async (tx) => {
     await resolveHouseholdContext(tx, sessionUser);
@@ -612,17 +468,11 @@ export async function listImportHistory(
           })
         : [];
 
-    const { pendingCounts, completedCounts } = encrypted
-      ? await computeEncryptedDraftCounts(tx, {
-          householdId: sessionUser.householdId,
-          pendingDrafts,
-          completedDrafts,
-        })
-      : await computeUnencryptedDraftCounts(tx, {
-          householdId: sessionUser.householdId,
-          pendingDrafts,
-          completedDrafts,
-        });
+    const { pendingCounts, completedCounts } = await computeDraftCounts(tx, {
+      householdId: sessionUser.householdId,
+      pendingDrafts,
+      completedDrafts,
+    });
 
     return {
       pending: pendingDrafts.map((draft) =>
@@ -647,9 +497,8 @@ export async function deletePendingImportDraft(
     throw new Error("Import draft not found");
   }
 
-  return physicalDb.$transaction(
-    async (physical) => {
-      const tx = encryptionDatabase(physical, true);
+  return db.$transaction(
+    async (tx) => {
       // Canonical lock order: Household -> HouseholdMember/User -> AppSession -> ImportDraft FOR UPDATE
       await resolveHouseholdContext(tx, sessionUser, { lock: true });
 
@@ -693,7 +542,6 @@ export async function resolveCompletedImportBatchInTx(
   tx: Prisma.TransactionClient,
   draftId: string,
   householdId: string,
-  options: { loadFingerprints?: boolean } = {},
 ): Promise<CompletedImportBatchQuery | null> {
   const normalizedDraftId = draftId.trim();
   if (!normalizedDraftId || normalizedDraftId.length > MAX_IMPORT_DRAFT_ID_LENGTH) {
@@ -725,55 +573,6 @@ export async function resolveCompletedImportBatchInTx(
     return null;
   }
 
-  if (options.loadFingerprints) {
-    const fingerprints = new Set<string>();
-    let importedCount = 0;
-    let afterRowId: string | undefined;
-    let byteCount = 0;
-
-    while (true) {
-      const chunk = await tx.importDraftRow.findMany({
-        where: {
-          draftId: draft.id,
-          status: { in: [ImportDraftRowStatus.READY, ImportDraftRowStatus.POSSIBLE_DUPLICATE] },
-          userDecision: ImportRowDecision.KEEP,
-          ...(afterRowId ? { id: { gt: afterRowId } } : {}),
-        },
-        orderBy: { id: "asc" },
-        take: ENCRYPTED_SCAN_BATCH_SIZE,
-        select: {
-          id: true,
-          sourceFingerprint: true,
-        },
-      });
-      byteCount += Buffer.byteLength(JSON.stringify(chunk), "utf8");
-      if (byteCount > MAX_FINANCIAL_SCAN_BYTES) {
-        throw new EncryptionRequestError("ENCRYPTION_BUDGET");
-      }
-
-      for (const row of chunk) {
-        importedCount += 1;
-        if (row.sourceFingerprint) {
-          fingerprints.add(row.sourceFingerprint);
-        }
-      }
-
-      if (chunk.length < ENCRYPTED_SCAN_BATCH_SIZE) break;
-      afterRowId = chunk[chunk.length - 1]!.id;
-    }
-
-    return {
-      draftId: draft.id,
-      source: draft.source as ImportSource,
-      completedAt: draft.completedAt ?? draft.createdAt,
-      ledgerId: draft.ledgerId,
-      ledgerName: draft.ledger.name,
-      ledgerArchivedAt: draft.ledger.archivedAt,
-      importedCount,
-      fingerprints,
-    };
-  }
-
   const importedCount = await tx.importDraftRow.count({
     where: {
       draftId: draft.id,
@@ -802,15 +601,10 @@ export async function resolveCompletedImportBatchQuery(
     return null;
   }
 
-  const encrypted = isEncryptedRequest();
-  const txOptions = encrypted
-    ? financialSnapshotOptions
-    : { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 15_000 };
+  const txOptions = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 15_000 };
 
   return db.$transaction(async (tx) => {
     await resolveHouseholdContext(tx, sessionUser);
-    return resolveCompletedImportBatchInTx(tx, normalizedDraftId, sessionUser.householdId, {
-      loadFingerprints: encrypted,
-    });
+    return resolveCompletedImportBatchInTx(tx, normalizedDraftId, sessionUser.householdId);
   }, txOptions);
 }

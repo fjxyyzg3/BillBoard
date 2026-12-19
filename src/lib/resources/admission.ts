@@ -3,7 +3,6 @@ import type { Prisma } from "@prisma/client";
 import { resolveHouseholdContext, type HouseholdSession } from "@/lib/auth/household-context";
 import { db } from "@/lib/db";
 import { consumeResourceWindow, RESOURCE_POLICIES, ResourceBusyError, ResourceExpiredError, type ResourceKind, type ResourceScope } from "./policy";
-import { getEncryptionContext } from "@/lib/encryption/request-context";
 
 export { RESOURCE_POLICIES, ResourceBusyError, ResourceExpiredError, type ResourceKind } from "./policy";
 
@@ -69,17 +68,15 @@ export async function acquireResourceLease(
 ): Promise<ResourceLease> {
   // Resource locks always follow household/member/session/ledger locks.
   const identity = await resolveHouseholdContext(tx, session, {
-    lock: true, metadataOnly: true, ...(kind !== "export" && options.ledgerId ? { ledgerId: options.ledgerId } : {}),
+    lock: true, ...(kind !== "export" && options.ledgerId ? { ledgerId: options.ledgerId } : {}),
   });
-  const encryption = await tx.householdEncryption.findUnique({ where: { householdId: identity.householdId }, select: { mode: true, activeOperationId: true } });
-  if (encryption?.activeOperationId || (encryption && !["UNENCRYPTED", "ENCRYPTED"].includes(encryption.mode))) throw new ResourceBusyError();
   const policy = RESOURCE_POLICIES[kind];
   if (options.profile && kind !== "ai") throw new Error("Invalid resource profile");
   const leaseMs = options.profile === "bill-analysis" ? 9 * 60_000 : policy.leaseMs;
   const subjects = resourceSubjects(identity.householdId, identity.memberId);
   await lockResourceWindows(tx, kind, subjects);
   const [{ now }] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS "now"`;
-  await tx.resourceLease.deleteMany({ where: { kind, expiresAt: { lte: now }, execution: null, household: { OR: [{ encryption: null }, { encryption: { activeOperationId: null } }] } } });
+  await tx.resourceLease.deleteMany({ where: { kind, expiresAt: { lte: now }, execution: null } });
   const active = await tx.resourceLease.findMany({
     where: { kind, OR: [{ expiresAt: { gt: now } }, { execution: { isNot: null } }] }, select: { householdId: true, memberId: true },
   });
@@ -117,7 +114,7 @@ export async function chargeResourceAttempt(
   tx: Prisma.TransactionClient, session: HouseholdSession, lease: ResourceLease, attempt: number,
 ): Promise<void> {
   if (lease.kind !== "ai" || !Number.isSafeInteger(attempt) || attempt < 1 || attempt > 25) throw new ResourceExpiredError();
-  const identity = await resolveHouseholdContext(tx, session, { lock: true, metadataOnly: true });
+  const identity = await resolveHouseholdContext(tx, session, { lock: true });
   if (identity.householdId !== lease.householdId || identity.memberId !== lease.memberId) throw new ResourceExpiredError();
   await assertChargeSession(tx, session);
   const executions = await tx.$queryRaw<Array<{ chargedCalls: number }>>`
@@ -125,12 +122,6 @@ export async function chargeResourceAttempt(
   `;
   if (executions.length !== 1) throw new ResourceExpiredError();
   await assertResourceLease(tx, lease);
-  const config = await tx.householdEncryption.findUnique({ where: { householdId: identity.householdId }, select: { mode: true, revision: true, activeOperationId: true } });
-  const context = getEncryptionContext();
-  if (config?.activeOperationId || (config && !["UNENCRYPTED", "ENCRYPTED"].includes(config.mode))
-    || (context && (context.revision !== (config?.revision ?? 0) || context.configMode !== (config?.mode ?? "UNENCRYPTED")))) {
-    throw new ResourceExpiredError();
-  }
   if (executions[0].chargedCalls >= attempt) return;
   if (executions[0].chargedCalls !== attempt - 1) throw new ResourceExpiredError();
   const subjects = resourceSubjects(identity.householdId, identity.memberId);
@@ -149,7 +140,7 @@ export async function chargeResourceAttempt(
 }
 
 export async function chargeResourceLease(tx: Prisma.TransactionClient, session: HouseholdSession, lease: ResourceLease): Promise<void> {
-  const identity = await resolveHouseholdContext(tx, session, { lock: true, metadataOnly: true });
+  const identity = await resolveHouseholdContext(tx, session, { lock: true });
   if (identity.householdId !== lease.householdId || identity.memberId !== lease.memberId) throw new ResourceExpiredError();
   await assertChargeSession(tx, session);
   // Match release's execution-before-lease order and serialize retries on the original token.
@@ -159,8 +150,6 @@ export async function chargeResourceLease(tx: Prisma.TransactionClient, session:
   if (executions.length !== 1) throw new ResourceExpiredError();
   await assertResourceLease(tx, lease);
   if (executions[0].chargedAt) return;
-  const encryption = await tx.householdEncryption.findUnique({ where: { householdId: identity.householdId }, select: { mode: true, activeOperationId: true } });
-  if (encryption?.activeOperationId || (encryption && !["UNENCRYPTED", "ENCRYPTED"].includes(encryption.mode))) throw new ResourceBusyError();
   const subjects = resourceSubjects(identity.householdId, identity.memberId);
   await lockResourceWindows(tx, lease.kind, subjects);
   await assertResourceLease(tx, lease);

@@ -142,7 +142,7 @@ export async function createHouseholdInvitation(session: AppSessionUser, input: 
   const credential = createIdentityToken();
   const created = await db.$transaction(async (transaction) => {
     await lockHouseholdMemberships(transaction, session.householdId);
-    const context = await resolveHouseholdContext(transaction, session, { lock: true, metadataOnly: true });
+    const context = await resolveHouseholdContext(transaction, session, { lock: true });
     if (context.role !== "OWNER") throw new IdentityError("FORBIDDEN");
     const household = await transaction.household.findUniqueOrThrow({ where: { id: context.householdId }, select: { name: true } });
     const row = await transaction.invitation.create({ data: {
@@ -188,7 +188,7 @@ export async function revokePlatformInvitation(id: string) {
 export async function revokeHouseholdInvitation(session: AppSessionUser, id: string) {
   return db.$transaction(async (transaction) => {
     await lockHouseholdMemberships(transaction, session.householdId);
-    const context = await resolveHouseholdContext(transaction, session, { lock: true, metadataOnly: true });
+    const context = await resolveHouseholdContext(transaction, session, { lock: true });
     if (context.role !== "OWNER") throw new IdentityError("FORBIDDEN");
     return revokeInvitation(transaction, id, "HOUSEHOLD", context.householdId, context);
   }, transactionOptions);

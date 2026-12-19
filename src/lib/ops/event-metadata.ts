@@ -24,10 +24,6 @@ const appEventMetadataSchema = z
 export type AppEventMetadataInput = z.input<typeof appEventMetadataSchema>;
 export type AppEventMetadata = z.output<typeof appEventMetadataSchema>;
 
-export function canExposeAppEventBusiness(config: { mode: string; activeOperationId: string | null } | null | undefined) {
-  return !config || (config.mode === "UNENCRYPTED" && config.activeOperationId === null);
-}
-
 const allowedAppEventPathnames = new Set([
   "/login",
   "/home",

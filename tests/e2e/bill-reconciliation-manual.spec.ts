@@ -1,11 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { hash } from "argon2";
 import { PrismaClient } from "@prisma/client";
 import { LOCALE_COOKIE_NAME } from "../../src/lib/i18n";
-import { openKeyRing, parseHouseholdCode } from "../../src/lib/encryption/crypto";
-import { decryptRow } from "../../src/lib/encryption/protected-models";
 import { clearTransactions } from "./db-cleanup";
 import { expect, test, type Page } from "./fixtures";
 
@@ -41,28 +38,6 @@ async function skipGroup(page: Page, marker: string) {
   await groupFor(page, marker).getByTestId("retention-keep-all").click();
 }
 function automatic(page: Page) { return page.getByTestId("bill-reconciliation-report").locator('[data-testid^="reconciliation-suggestion-"]').filter({ hasText: "Payment id e2e-manual-auto-001" }).filter({ has: page.locator('input[type="checkbox"]') }); }
-
-async function enableEncryptionWithVerifiedBackups(page: Page) {
-  await page.goto("/account/household");
-  const settings = page.getByTestId("household-encryption-settings");
-  await settings.getByRole("button", { name: "开启加密", exact: true }).click();
-  const candidate = settings.getByTestId("encryption-candidate");
-  await expect(candidate).toBeVisible({ timeout: 15_000 });
-  const code = await candidate.locator("textarea[readonly]").inputValue();
-  const files: Buffer[] = [];
-  for (const label of ["保存解锁码副本", "保存恢复文件", "保存临时操作恢复文件"]) {
-    const [download] = await Promise.all([page.waitForEvent("download"), candidate.getByRole("button", { name: label, exact: true }).click()]);
-    const path = await download.path();
-    if (!path) throw new Error("Synthetic encryption recovery download is unavailable");
-    files.push(await readFile(path));
-  }
-  expect(files[0].toString()).toBe(code);
-  for (let index = 0; index < files.length; index++) await candidate.locator('input[type="file"]').nth(index).setInputFiles({ name: `verified-${index}.json`, mimeType: "application/json", buffer: files[index] });
-  await candidate.getByRole("checkbox").check();
-  await candidate.getByRole("button", { name: "确认并执行", exact: true }).click();
-  await expect(settings.getByText("已加密", { exact: true })).toBeVisible({ timeout: 45_000 });
-  return { code, settings };
-}
 
 test.beforeEach(async () => {
   const url = new URL(env("DATABASE_URL"));
@@ -289,81 +264,4 @@ test("rejects a live conflict in a mixed selection without partial changes and r
   await expect(page.getByTestId("bill-reconciliation-report")).toContainText("旧代次未提交的人工分组与选择已清除");
   await expect(recordFor(page, "Synthetic meal B").getByRole("checkbox")).toBeChecked();
   expect(generations).toHaveLength(1);
-});
-
-test("unlocks the dedicated encrypted view and applies a manual group without plaintext SSR or stored accounting payloads", async ({ page }) => {
-  test.setTimeout(180_000);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  let ownerId: string | undefined;
-  let encryptedHouseholdId: string | undefined;
-  try {
-    const password = "synthetic-reconciliation-encryption-password";
-    const owner = await database.user.create({ data: { email: `reconciliation-encrypted-${randomUUID()}@example.test`, displayName: "Encrypted reconciliation owner", passwordHash: await hash(password), emailVerifiedAt: new Date(), aiProcessingEnabled: true } });
-    ownerId = owner.id;
-    const household = await database.household.create({ data: { name: "Synthetic encrypted reconciliation", members: { create: { userId: owner.id, memberName: "Encrypted owner", role: "OWNER" } }, ledgers: { create: { name: "Default", isDefault: true, acceptsLegacyDrafts: true } } }, include: { members: true, ledgers: true } });
-    encryptedHouseholdId = household.id;
-    const member = household.members[0], ledger = household.ledgers[0];
-    const category = await database.category.findFirstOrThrow({ where: { name: "Dining", type: "EXPENSE", isActive: true } });
-    const notes = [`Encrypted minimal keeper ${randomUUID()} · Manual review id e2e-encrypted-manual-001`, `Encrypted detailed merchant ${randomUUID()} · Manual review id e2e-encrypted-manual-001`];
-    const protectedIds = [randomUUID(), randomUUID()];
-    await database.transaction.createMany({ data: protectedIds.map((id, index) => ({ id, householdId: household.id, ledgerId: ledger.id, actorMemberId: member.id, createdByMemberId: member.id, categoryId: category.id, type: "EXPENSE", amountFen: 7775, occurredAt: new Date(`2026-10-${20 + index}T00:00:00+08:00`), note: notes[index] })) });
-    await login(page, owner.email, password);
-    const { code, settings } = await enableEncryptionWithVerifiedBackups(page);
-    const encrypted = await database.householdEncryption.findUniqueOrThrow({ where: { householdId: household.id } });
-    expect(encrypted.mode).toBe("ENCRYPTED");
-    for (const id of protectedIds) expect(await database.transaction.findUniqueOrThrow({ where: { id } })).toMatchObject({ amountFen: 0, note: null, encryptedPayload: expect.stringMatching(/^BBE1\./) });
-    await settings.getByRole("button", { name: "清除此设备的解锁码", exact: true }).click();
-    const clearDialog = page.getByRole("dialog", { name: "清除解锁码和本地草稿", exact: true });
-    await clearDialog.getByRole("button", { name: "确认清除", exact: true }).click();
-    await expect(clearDialog).toBeHidden();
-    const response = await page.goto(workspace);
-    const initialHtml = await response!.text();
-    for (const note of notes) expect(initialHtml).not.toContain(note);
-    expect(initialHtml).not.toContain("77.75");
-    await expect(page.getByTestId("household-encryption-gate")).toBeVisible();
-    await expect(page.getByTestId("bill-reconciliation-report")).toHaveCount(0);
-    const viewRequest = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/household/view" && request.postDataJSON().page === "reconciliation");
-    await page.getByLabel("家庭解锁码", { exact: true }).fill(code);
-    await page.getByRole("button", { name: "导入并解锁", exact: true }).click();
-    const admitted = await viewRequest;
-    expect(admitted.postDataJSON()).toMatchObject({ page: "reconciliation", encryption: { code } });
-    expect(new URL(admitted.url()).search).toBe("");
-    expect(admitted.url()).not.toContain(code);
-    expect(JSON.stringify(admitted.headers())).not.toContain(code);
-    await expect(page.getByTestId("reconciliation-workspace")).toBeVisible();
-    await page.getByTestId("bill-analysis-generate").click();
-    await expect(page.getByTestId("bill-reconciliation-report")).toBeVisible({ timeout: 20_000 });
-    const feedback = page.getByTestId("bill-analysis-feedback");
-    if (await feedback.isVisible()) await feedback.getByRole("button", { name: "关闭提示", exact: true }).click();
-    await expect(recordFor(page, notes[0]).getByRole("checkbox")).toBeChecked();
-    await expect(recordFor(page, notes[1]).getByRole("checkbox")).not.toBeChecked();
-    const application = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === endpoint && request.postDataJSON().operation === "apply");
-    await page.getByTestId("bill-reconciliation-apply").click();
-    const input = await application;
-    expect(input.postDataJSON()).toMatchObject({ operation: "apply", version: 3, suggestionIds: [], encryption: { code } });
-    expect(input.url()).not.toContain(code);
-    expect(JSON.stringify(input.headers())).not.toContain(code);
-    await expect(page.getByTestId("bill-reconciliation-feedback")).toContainText("所选修改已应用", { timeout: 15_000 });
-    const keeper = await database.transaction.findUniqueOrThrow({ where: { id: protectedIds[0] } });
-    const removed = await database.transaction.findUniqueOrThrow({ where: { id: protectedIds[1] } });
-    expect(keeper.deletedAt).toBeNull(); expect(removed.deletedAt).not.toBeNull();
-    expect(keeper).toMatchObject({ amountFen: 0, note: null, encryptedPayload: expect.stringMatching(/^BBE1\./) });
-    const ring = await openKeyRing(parseHouseholdCode(code), encrypted.sealedKeyRing!);
-    expect(await decryptRow("transaction", keeper, ring, household.id, ledger.id)).toMatchObject({ amountFen: 7775, note: notes[0], occurredAt: new Date("2026-10-20T00:00:00+08:00"), actorMemberId: member.id, ledgerId: ledger.id });
-    const receipt = await database.billReconciliationApplication.findFirstOrThrow({ where: { householdId: household.id } });
-    expect(receipt).toMatchObject({ status: "SUCCEEDED", encryptedPayload: expect.stringMatching(/^BBE1\./) });
-    expect(JSON.stringify(receipt.definition)).not.toMatch(/keepRef|manualGroups|Encrypted minimal|7775/);
-  } finally {
-    if (encryptedHouseholdId) {
-      await database.appEvent.deleteMany({ where: { householdId: encryptedHouseholdId } });
-      await database.billReconciliationApplication.deleteMany({ where: { householdId: encryptedHouseholdId } });
-      await database.billAnalysisRequest.deleteMany({ where: { householdId: encryptedHouseholdId } });
-      await database.billAnalysisReport.deleteMany({ where: { householdId: encryptedHouseholdId } });
-      await database.ledgerAuditLog.deleteMany({ where: { householdId: encryptedHouseholdId } });
-      await database.transaction.deleteMany({ where: { householdId: encryptedHouseholdId } });
-      await database.household.deleteMany({ where: { id: encryptedHouseholdId } });
-    }
-    if (ownerId) await database.user.deleteMany({ where: { id: ownerId } });
-  }
 });

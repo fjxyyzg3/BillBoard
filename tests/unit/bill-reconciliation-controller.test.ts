@@ -35,13 +35,13 @@ describe("reconciliation selection", () => {
 });
 
 describe("reconciliation application recovery", () => {
-  it("rejects an oversized encrypted request envelope before sending or saving its result pointer", async () => {
+  it("rejects an oversized request envelope before sending or saving its result pointer", async () => {
     const choices = Array.from({ length: 127 }, (_, index) => suggestion(`s${index}`.padEnd(125, "x"), [`r${index * 2 + 1}`, `r${index * 2 + 2}`]));
     const value = { ...report, suggestions: choices };
     const ids = choices.map((item) => item.id);
     const body = { operation: "apply", requestId, reportId: value.id, generation: value.generation, suggestionIds: [...ids].sort() };
     const encodedBytes = (input: Record<string, unknown>) => new TextEncoder().encode(JSON.stringify(input)).byteLength;
-    const requestByteLength = (input: Record<string, unknown>) => encodedBytes({ ...input, encryption: { code: "a".repeat(64), revision: 1 } });
+    const requestByteLength = (input: Record<string, unknown>) => encodedBytes({ ...input, metadata: "a".repeat(80) });
     expect(encodedBytes(body)).toBeLessThanOrEqual(16 * 1024);
     expect(requestByteLength(body)).toBeGreaterThan(16 * 1024);
     const request = vi.fn(async () => Response.json({ result: success }));
@@ -186,11 +186,11 @@ describe("reconciliation application recovery", () => {
     expect(controller.getSnapshot()).toMatchObject({ storageAvailable: false, pending: { requestId }, selectionIds: ["s1"] });
   });
 
-  it("preserves an unknown result returned with a mode or identity error", async () => {
-    const { controller, data } = setup(async () => Response.json({ result: { requestId, status: "unknown", error: "ENCRYPTION_CHANGED" } }));
+  it("preserves an unknown result returned with an identity error", async () => {
+    const { controller, data } = setup(async () => Response.json({ result: { requestId, status: "unknown", error: "UNAUTHORIZED" } }));
     await controller.initialize();
     controller.apply(report, ["s1"]);
-    await vi.waitFor(() => expect(controller.getSnapshot().accessError).toBe("ENCRYPTION_CHANGED"));
+    await vi.waitFor(() => expect(controller.getSnapshot().accessError).toBe("UNAUTHORIZED"));
     expect(controller.getSnapshot().pending?.requestId).toBe(requestId);
     expect(data.size).toBe(1);
   });

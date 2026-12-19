@@ -1,7 +1,5 @@
 import { Prisma, TransactionType, type PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
-import { aggregateFinancialAnalytics, financialSnapshotOptions, readFinancialTransactions } from "@/lib/encryption/financial-queries";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
 import { authorizeLedgerReadScope } from "@/lib/ledgers/server";
 import { selectMemberIds } from "@/lib/records/member-filter";
 import { buildReportAnalytics, EXPENSE_BUCKETS } from "./analytics";
@@ -98,20 +96,6 @@ async function resolveAnalyticsQuery(
 
 export async function queryReportAnalytics(input: QueryReportAnalyticsInput): Promise<ReportAnalytics> {
   const { householdId, ledgerId } = input;
-  if (isEncryptedRequest()) {
-    return db.$transaction(async (tx) => {
-      const { todayEnd, currentRange, previousRange, yearAgoRange, periods, memberIds } = await resolveAnalyticsQuery(tx, input);
-      const rows = await readFinancialTransactions(tx, { householdId, ledgerId, actorMemberIds: memberIds });
-      const firstOccurredAt = rows.reduce<Date | null>((first, row) => row.occurredAt <= todayEnd && (!first || row.occurredAt < first) ? row.occurredAt : first, null);
-      return buildReportAnalytics({
-        range: serializeRange(currentRange),
-        previousRange: previousRange ? serializeRange(previousRange) : null,
-        yearAgoRange: yearAgoRange ? serializeRange(yearAgoRange) : null,
-        firstRecordedDate: firstOccurredAt ? shanghaiDate(firstOccurredAt) : null,
-        ...aggregateFinancialAnalytics(rows, periods),
-      });
-    }, financialSnapshotOptions);
-  }
   const { todayEnd, currentRange, previousRange, yearAgoRange, periods, memberIds } = await resolveAnalyticsQuery(db, input);
   const validTransactions = Prisma.sql`
     t."household_id" = ${householdId}

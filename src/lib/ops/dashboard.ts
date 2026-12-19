@@ -1,7 +1,6 @@
 import { AppEventType, type OpsAuditAction } from "@prisma/client";
 import { describeSessionDevice } from "@/lib/auth/app-sessions";
-import { physicalDb } from "@/lib/db";
-import { canExposeAppEventBusiness } from "@/lib/ops/event-metadata";
+import { db } from "@/lib/db";
 
 const shanghaiOffsetMs = 8 * 60 * 60 * 1000;
 const dayMs = 24 * 60 * 60 * 1000;
@@ -117,7 +116,7 @@ export async function queryOpsDashboard({
   const tomorrowStart = new Date(todayStart.getTime() + dayMs);
 
   try {
-    await physicalDb.$queryRaw`SELECT 1`;
+    await db.$queryRaw`SELECT 1`;
 
     const [
       eventRows,
@@ -126,7 +125,7 @@ export async function queryOpsDashboard({
       householdRows,
       auditLogRows,
     ] = await Promise.all([
-      physicalDb.appEvent.findMany({
+      db.appEvent.findMany({
         where: {
           createdAt: {
             gte: trendStart,
@@ -138,26 +137,24 @@ export async function queryOpsDashboard({
           eventType: true,
         },
       }),
-      physicalDb.appEvent.findMany({
+      db.appEvent.findMany({
         orderBy: {
           createdAt: "desc",
         },
         select: {
-          id: true,
           createdAt: true,
           eventType: true,
-          encryptionRevision: true,
-          household: { select: { encryption: { select: { mode: true, activeOperationId: true } } } },
           member: {
             select: {
               memberName: true,
             },
           },
           path: true,
+          summary: true,
         },
         take: 20,
       }),
-      physicalDb.loginThrottle.findMany({
+      db.loginThrottle.findMany({
         orderBy: {
           lockedUntil: "desc",
         },
@@ -175,7 +172,7 @@ export async function queryOpsDashboard({
           },
         },
       }),
-      physicalDb.household.findMany({
+      db.household.findMany({
         orderBy: {
           createdAt: "asc",
         },
@@ -221,7 +218,7 @@ export async function queryOpsDashboard({
           name: true,
         },
       }),
-      physicalDb.opsAuditLog.findMany({
+      db.opsAuditLog.findMany({
         orderBy: {
           createdAt: "desc",
         },
@@ -247,20 +244,6 @@ export async function queryOpsDashboard({
         take: 50,
       }),
     ]);
-    const visibleIds = recentEventRows.filter((event) => !event.encryptionRevision
-      && canExposeAppEventBusiness(event.household?.encryption)).map((event) => event.id);
-    const summaryRows = visibleIds.length ? await physicalDb.appEvent.findMany({
-      where: {
-        id: { in: visibleIds }, encryptedPayload: null,
-        OR: [
-          { householdId: null },
-          { household: { is: { encryption: { is: null } } } },
-          { household: { is: { encryption: { is: { mode: "UNENCRYPTED", activeOperationId: null } } } } },
-        ],
-      },
-      select: { id: true, summary: true },
-    }) : [];
-    const summaries = new Map(summaryRows.map((event) => [event.id, event.summary]));
 
     return {
       auditLogs: auditLogRows.map((row) => ({
@@ -314,7 +297,7 @@ export async function queryOpsDashboard({
         eventType: event.eventType,
         memberName: event.member?.memberName ?? null,
         path: event.path,
-        summary: summaries.get(event.id) ?? null,
+        summary: event.summary,
       })),
       status,
       today: aggregateToday(eventRows, todayStart, tomorrowStart),

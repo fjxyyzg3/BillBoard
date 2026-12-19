@@ -4,23 +4,28 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { DesktopUpdateContext } from "@/components/desktop-update-controls";
-import { useOptionalEncryption } from "@/components/encryption-provider";
 import { useLedgerSelection } from "@/components/ledger-provider";
 import { useNaturalLanguageEntry, useVoiceAccountingQueue } from "@/components/natural-language-provider";
 import { DESKTOP_ACTIVITY_EVENT, DesktopInstallGuard, desktopOperationBusy, hasDesktopUpdate, parseDesktopMessage,
   setDesktopInstallFrozen, type DesktopSafety, type DesktopUpdaterState } from "@/lib/desktop-updater";
 import { getMessages, type Locale } from "@/lib/i18n";
-import { loadClientEncryptionOperation } from "@/lib/encryption/client-store";
 
 const checkInterval = 15 * 60 * 1000;
 
-export function DesktopUpdateProvider({ children, locale }: { children: ReactNode; locale: Locale }) {
+export function DesktopUpdateProvider({
+  children,
+  identity,
+  locale,
+}: {
+  children: ReactNode;
+  identity: { accountId: string; householdId: string; memberId: string };
+  locale: Locale;
+}) {
   const labels = getMessages(locale).desktopUpdate;
   const { controller } = useNaturalLanguageEntry();
   const { queue } = useVoiceAccountingQueue();
   const ledger = useLedgerSelection();
-  const encryption = useOptionalEncryption();
-  const identity = encryption ? JSON.stringify([encryption.identity.accountId, encryption.identity.householdId, encryption.identity.memberId]) : "";
+  const identityKey = JSON.stringify([identity.accountId, identity.householdId, identity.memberId]);
   const pathname = usePathname();
   const params = useSearchParams().toString();
   const route = `${pathname}?${params}`;
@@ -28,29 +33,10 @@ export function DesktopUpdateProvider({ children, locale }: { children: ReactNod
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const recoveryState = useRef({ scope: "", pending: true });
   const [guard] = useState(() => new DesktopInstallGuard());
   const latestState = useRef<DesktopUpdaterState | null>(null);
   const lastCheck = useRef<number | null>(null);
   const checkAttempt = useRef<number | null>(null);
-  const recoveryScope = `${identity}:${route}`;
-
-  useEffect(() => {
-    if (!window.BillBoardDesktop || !encryption?.identity) return;
-    let active = true;
-    let revision = 0;
-    const currentIdentity = encryption.identity;
-    function loadRecovery() {
-      const request = ++revision;
-      recoveryState.current = { scope: "", pending: true };
-      void loadClientEncryptionOperation(currentIdentity).then((value) => {
-        if (active && request === revision) recoveryState.current = { scope: recoveryScope, pending: Boolean(value) };
-      }).catch(() => { /* An unreadable recovery state is unknown and keeps installation blocked. */ });
-    }
-    loadRecovery();
-    window.addEventListener(DESKTOP_ACTIVITY_EVENT, loadRecovery);
-    return () => { active = false; window.removeEventListener(DESKTOP_ACTIVITY_EVENT, loadRecovery); };
-  }, [encryption?.identity, recoveryScope]);
 
   const post = useCallback((command: string, fields: Record<string, unknown> = {}) => {
     window.BillBoardDesktop?.postMessage(JSON.stringify({ command, locale, ...fields }));
@@ -69,18 +55,16 @@ export function DesktopUpdateProvider({ children, locale }: { children: ReactNod
   const snapshot = useCallback((): DesktopSafety => {
     const entry = controller.getSnapshot();
     const voice = queue.getSnapshot();
-    const recovery = recoveryState.current;
     return {
-      ready: Boolean(latestState.current && identity && entry.ready && voice.ready && encryption?.ready && recovery.scope === recoveryScope),
+      ready: Boolean(latestState.current && identityKey && entry.ready && voice.ready),
       busy: Boolean(ledger.pending || entry.pending || entry.reservation || voice.tasks.some((task) => task.phase !== "success" && task.phase !== "failed")
-        || recovery.pending || encryption?.status.operation || encryption?.status.mode === "ENABLING" || encryption?.status.mode === "DISABLING"
         || desktopOperationBusy() || document.querySelector('[data-apk-update-blocked="true"],[data-desktop-update-blocked="true"],[aria-busy="true"]')),
       dirty: controller.hasUnsavedTextDrafts() || voice.tasks.some((task) => task.phase === "failed" && Boolean(task.text?.trim()))
         || Boolean(document.querySelector('[data-desktop-update-dirty="true"]')),
-      identity,
+      identity: identityKey,
       locale,
     };
-  }, [controller, queue, ledger.pending, encryption?.ready, encryption?.status, recoveryScope, identity, locale]);
+  }, [controller, queue, ledger.pending, identityKey, locale]);
 
   const cancelInstall = useCallback(() => {
     const cancelled = guard.invalidate();
@@ -188,7 +172,7 @@ export function DesktopUpdateProvider({ children, locale }: { children: ReactNod
   useEffect(() => {
     cancelInstall();
     queueMicrotask(() => { setOpen(false); setSaved(false); setBlocked(false); });
-  }, [route, identity, cancelInstall]);
+  }, [route, identityKey, cancelInstall]);
 
   const available = hasDesktopUpdate(state);
   const close = () => { cancelInstall(); setOpen(false); setSaved(false); setBlocked(false); };

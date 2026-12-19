@@ -1,6 +1,5 @@
 "use client";
 
-import { getEncryptionInput } from "@/lib/encryption/client";
 import { beginDesktopOperation } from "@/lib/desktop-updater";
 import { saveIosExport } from "@/lib/ios-export";
 
@@ -166,7 +165,6 @@ export function RecordExport({
           to,
           locale,
           ...(filtersPayload ? { filters: filtersPayload } : {}),
-          encryption: getEncryptionInput(),
         }),
       });
       if (!response.ok) {

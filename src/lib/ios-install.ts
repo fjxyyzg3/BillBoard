@@ -3,7 +3,7 @@ import type { AppSessionUser } from "@/auth";
 import { loadValidAppSessionUser } from "@/lib/auth/app-sessions";
 import { requireAppSession } from "@/lib/auth/session";
 import { normalizeAppBasePath } from "@/lib/base-path";
-import { readEncryptionBody } from "@/lib/encryption/body";
+import { readBoundedBody } from "@/lib/http/bounded-body";
 import {
   compareIosBuilds, isIosBuild, IOS_DOWNLOAD_TIMEOUT_MS, IOS_INSTALL_TTL_MS, MAX_IOS_IPA_BYTES, MAX_IOS_METADATA_BYTES, parseIosRelease,
   type IosRelease,
@@ -149,7 +149,7 @@ export async function grantIosInstall(request: Request) {
 async function readUpdateTarget(request: Request): Promise<UpdateTarget | null> {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return null;
   try {
-    const bytes = await readEncryptionBody(request, 1024, AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]));
+    const bytes = await readBoundedBody(request, 1024, AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]));
     const input: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
     if (!input || typeof input !== "object" || !("currentBuild" in input) || !("targetBuild" in input)
       || !isIosBuild(input.currentBuild) || !isIosBuild(input.targetBuild)) return null;

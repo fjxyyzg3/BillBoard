@@ -12,7 +12,7 @@ type Client = PrismaClient | Prisma.TransactionClient;
 export async function resolveHouseholdContext(
   client: Client,
   session: HouseholdSession,
-  options: { lock?: boolean; ledgerId?: string; metadataOnly?: boolean } = {},
+  options: { lock?: boolean; ledgerId?: string } = {},
 ): Promise<{ householdId: string; memberId: string; userId: string; role: HouseholdRole; ledgerId: string; ledgerName: string }> {
   if (!session?.householdId || !session.memberId) throw new Error("Unauthorized");
 
@@ -67,9 +67,9 @@ export async function resolveHouseholdContext(
       archivedAt: null,
       ...(options.ledgerId ? { id: options.ledgerId } : { isDefault: true }),
     },
-    select: { id: true, ...(!options.metadataOnly ? { name: true } : {}) },
+    select: { id: true, name: true },
   });
   if (!ledger) throw new Error("Ledger is unavailable");
 
-  return { householdId: member.householdId, memberId: member.id, userId: member.userId, role: member.role, ledgerId: ledger.id, ledgerName: ledger.name ?? "" };
+  return { householdId: member.householdId, memberId: member.id, userId: member.userId, role: member.role, ledgerId: ledger.id, ledgerName: ledger.name };
 }

@@ -1,8 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireAppSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
-import { financialSnapshotOptions, readFinancialTransactions } from "@/lib/encryption/financial-queries";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
 import { getServerLocale } from "@/lib/i18n-server";
 import { resolveLedgerPageContext } from "@/lib/ledgers/server";
 import { authorizeMemberReadScope, parseMemberFilter } from "@/lib/records/member-filter";
@@ -30,11 +28,7 @@ export async function loadReconciliationPage({ searchParams }: PageProps) {
       where: { householdId: user.householdId }, orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
       select: { id: true, memberName: true, leftAt: true, user: { select: { status: true } } },
     }),
-    isEncryptedRequest() ? db.$transaction(async (tx) => {
-      const rows = await readFinancialTransactions(tx, { householdId: user.householdId, ledgerId, ...(actorMemberId ? { actorMemberIds: [actorMemberId] } : {}) });
-      const occurredAt = rows.reduce<Date | null>((first, row) => !first || row.occurredAt < first ? row.occurredAt : first, null);
-      return occurredAt ? { occurredAt } : null;
-    }, financialSnapshotOptions) : db.transaction.findFirst({
+    db.transaction.findFirst({
       where: { householdId: user.householdId, ...(ledgerId ? { ledgerId } : {}), ...(actorMemberId ? { actorMemberId } : {}), deletedAt: null },
       orderBy: { occurredAt: "asc" }, select: { occurredAt: true },
     }),

@@ -7,7 +7,7 @@ const total = z.object({ incomeFen: z.number().int().safe(), expenseFen: z.numbe
 const bucket = z.object({ key: z.string().max(10), delta: total }).strict();
 const outcome = z.object({
   requestId: z.string().uuid(), status: z.enum(["success", "error", "unknown"]),
-  error: z.enum(["INVALID", "CONSENT_REQUIRED", "BUSY", "TOO_LARGE", "NO_DATA", "NOT_ACCEPTED", "CONFLICT", "UNAUTHORIZED", "ENCRYPTION_CHANGED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "INVALID_RESPONSE", "UNAVAILABLE"]).optional(),
+  error: z.enum(["INVALID", "CONSENT_REQUIRED", "BUSY", "TOO_LARGE", "NO_DATA", "NOT_ACCEPTED", "CONFLICT", "UNAUTHORIZED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "INVALID_RESPONSE", "UNAVAILABLE"]).optional(),
   reportId: id.optional(), generation: z.number().int().positive().optional(), suggestionIds: z.array(id).max(200).optional(), affectedSuggestionIds: z.array(id).max(200).optional(),
   preview: z.object({ before: total, after: total, delta: total, days: z.array(bucket).max(1000), months: z.array(bucket).max(1000) }).strict().optional(),
 }).strict();

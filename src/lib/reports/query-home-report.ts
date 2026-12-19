@@ -1,7 +1,5 @@
 import { Prisma, TransactionType } from "@prisma/client";
 import { db } from "@/lib/db";
-import { financialSnapshotOptions, readFinancialTransactions } from "@/lib/encryption/financial-queries";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
 import { authorizeLedgerReadScope } from "@/lib/ledgers/server";
 import { selectMemberIds } from "@/lib/records/member-filter";
 import { buildMonthlyBalanceTrend } from "@/lib/reports/balance-trend";
@@ -127,45 +125,6 @@ async function queryTrendRows(
   `);
 }
 
-async function queryEncryptedHomeReport({ currentMemberId, householdId, ledgerId, actorMemberId, now = new Date(), range }: QueryHomeReportInput): Promise<HomeReport> {
-  return db.$transaction(async (tx) => {
-    await authorizeLedgerReadScope(tx, { householdId, memberId: currentMemberId }, ledgerId);
-    const [household, members] = await Promise.all([
-      tx.household.findUniqueOrThrow({ where: { id: householdId }, select: { timezone: true } }),
-      tx.householdMember.findMany({ where: { householdId }, select: { id: true } }),
-    ]);
-    if (!members.some((member) => member.id === currentMemberId)) throw new Error("Unauthorized");
-    const memberIds = new Set(selectMemberIds(members, actorMemberId));
-    const rows = await readFinancialTransactions(tx, { householdId, ledgerId });
-    const firstOccurredAt = rows.reduce<Date | null>((first, row) => !first || row.occurredAt < first ? row.occurredAt : first, null);
-    const rangeOptions = buildReportRangeOptions(firstOccurredAt, now, household.timezone);
-    const resolvedRange = clampReportRangeSelection(range, rangeOptions);
-    const bounds = getReportRangeBounds(resolvedRange, now, firstOccurredAt, household.timezone);
-    const reportRange = { ...resolvedRange, ...bounds };
-    let trendRange = reportRange;
-    if (resolvedRange.mode === "custom") {
-      const firstTrendDate = new Date(Math.min(firstOccurredAt?.getTime() ?? bounds.to.getTime(), bounds.to.getTime()));
-      const firstMonth = parseReportRangeSearchParams({ mode: "month" }, firstTrendDate);
-      const firstMonthStart = getReportRangeBounds(firstMonth, firstTrendDate, null, household.timezone).from;
-      trendRange = { ...reportRange, from: new Date(Math.max(bounds.from.getTime(), firstMonthStart.getTime())) };
-    }
-    const report = aggregateHomeReport({
-      range: trendRange,
-      rangeOptions,
-      timezone: household.timezone,
-      transactions: rows
-        .filter((row) => memberIds.has(row.actorMemberId) && row.occurredAt >= bounds.from && row.occurredAt <= bounds.to)
-        .map((row) => ({
-          id: row.id, amountFen: row.amountFen, actorMemberId: row.actorMemberId,
-          actorMemberName: "", createdByMemberId: row.createdByMemberId, createdByMemberName: "",
-          categoryId: row.categoryId, categoryName: row.category.name, note: null,
-          occurredAt: row.occurredAt, type: row.type === TransactionType.INCOME ? "income" : "expense",
-        })),
-    });
-    return { ...report, range: reportRange };
-  }, financialSnapshotOptions);
-}
-
 export async function queryHomeReport({
   currentMemberId,
   householdId,
@@ -174,7 +133,6 @@ export async function queryHomeReport({
   now = new Date(),
   range,
 }: QueryHomeReportInput): Promise<HomeReport> {
-  if (isEncryptedRequest()) return queryEncryptedHomeReport({ currentMemberId, householdId, ledgerId, actorMemberId, now, range });
   await authorizeLedgerReadScope(db, { householdId, memberId: currentMemberId }, ledgerId);
   const [household, householdMembers, firstTransaction] = await Promise.all([
     db.household.findUniqueOrThrow({

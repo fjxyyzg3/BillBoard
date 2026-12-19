@@ -18,7 +18,7 @@ const digest = (value: Uint8Array | string) => createHash("sha256").update(value
 
 export async function reserveVoiceUpload(session: AppSessionUser, context: EntryContext, options: { deferCharge?: boolean } = {}): Promise<ResourceLease> {
   return db.$transaction(async (tx) => {
-    await resolveHouseholdContext(tx, session, { lock: true, ledgerId: context.ledgerId, metadataOnly: true });
+    await resolveHouseholdContext(tx, session, { lock: true, ledgerId: context.ledgerId });
     await requireProcessingConsent(tx, session, { ai: true, voice: true });
     return acquireResourceLease(tx, session, "voice", { ledgerId: context.ledgerId, deferCharge: options.deferCharge });
   }, transactionOptions);

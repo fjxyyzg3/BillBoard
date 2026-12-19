@@ -24,9 +24,9 @@
 
 `buildMonthlyBalanceTrend({ trend, range })` 从既有 `trend` 派生月度序列：原趋势按日时按上海月份合并，原趋势按月时复用月度聚合，再按时间升序累计。该函数裁剪桶边界到主范围，不修改原数组，不新增交易查询。
 
-`aggregateHomeReport` 输出这份月度数据；未加密 `queryHomeReport` 在合并 SQL 趋势行后重新派生，加密路径从同一聚合入口获得结果。已加密页面继续通过原携钥 POST 加载，初始页面不包含新图财务数据。
+`aggregateHomeReport` 输出这份月度数据；`queryHomeReport` 在合并 SQL 趋势行后重新派生。
 
-派生计算只使用已经授权且排除软删除的聚合结果，家庭总览继续包含归档账本和历史成员；单账本、成员筛选沿用原查询范围。身份与可见性规则以[家庭、成员与账本](households-and-ledgers.md)及[家庭账务加密](household-encryption.md)为准。
+派生计算只使用已经授权且排除软删除的聚合结果，家庭总览继续包含归档账本和历史成员；单账本、成员筛选沿用原查询范围。身份与可见性规则以[家庭、成员与账本](households-and-ledgers.md)为准。
 
 ## 切换、选点与明细
 

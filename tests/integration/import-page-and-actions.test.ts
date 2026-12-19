@@ -308,7 +308,7 @@ function findElementsByType(node: ReactNode, type: "form") {
 
       const element = child as ReactElement<{ children?: ReactNode }>;
 
-      if (element.type === type || (typeof element.type === "function" && element.type.name === "EncryptedForm")) {
+      if (element.type === type) {
         matches.push(element as ReactElement<React.ComponentProps<"form">>);
       }
 
@@ -1941,12 +1941,6 @@ describe("records import page", () => {
     }
   });
 });
-
-vi.mock("@/lib/encryption/request", () => ({
-  getHouseholdEncryptionStatus: async () => ({ mode: "UNENCRYPTED", revision: 0, generation: null, keyVersion: 0, isOwner: false, operation: null }),
-  withHouseholdEncryption: async (_input: unknown, work: () => Promise<unknown>) => work(),
-  extractEncryption: (form: FormData) => { form.delete("__householdEncryption"); return undefined; },
-}));
 
 function materializePageView<T>(node: T): Exclude<T, null> {
   const element = node as unknown as { type: unknown; props: { data?: unknown } };

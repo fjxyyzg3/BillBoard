@@ -2,7 +2,6 @@ import type { Locale } from "@/lib/i18n";
 import { acquireResourceLease, ResourceBusyError, ResourceExpiredError, type ResourceLease } from "@/lib/resources/admission";
 import { waitForBillAnalysisWindow } from "@/lib/resources/bill-analysis-resources";
 import { ProcessingConsentError } from "@/lib/processing/preferences";
-import { EncryptionRequestError } from "@/lib/encryption/types";
 import { BillAnalysisAgentError, requestBillAnalysisAgent } from "./bill-analysis-agent";
 import { BILL_ANALYSIS_TOTAL_TIMEOUT_MS } from "./bill-analysis-protocol";
 import { prepareBillAnalysis, buildBillAnalysisSummary, BillAnalysisPreparationError } from "./bill-analysis-prepare";
@@ -20,7 +19,6 @@ export function billAnalysisErrorCode(error: unknown): BillAnalysisErrorCode {
   if (error instanceof ProcessingConsentError) return "CONSENT_REQUIRED";
   if (error instanceof ResourceBusyError) return "BUSY";
   if (error instanceof ResourceExpiredError) return "TIMEOUT";
-  if (error instanceof EncryptionRequestError) return "ENCRYPTION_CHANGED";
   if (error instanceof Error && error.message === "Unauthorized") return "UNAUTHORIZED";
   if (error instanceof Error && error.name === "AbortError") return "CANCELLED";
   if (error instanceof Error && error.name === "TimeoutError") return "TIMEOUT";
@@ -46,7 +44,7 @@ export async function generateBillAnalysis(
     if (tentativeLease) {
       try { await finishBillAnalysisExecution(session, input.requestId, tentativeLease); } catch { /* Retain locally settled ownership until cleanup can be confirmed. */ }
     }
-    if (error instanceof BillAnalysisStoreError || error instanceof ProcessingConsentError || error instanceof ResourceBusyError || error instanceof EncryptionRequestError) {
+    if (error instanceof BillAnalysisStoreError || error instanceof ProcessingConsentError || error instanceof ResourceBusyError) {
       return { requestId: input.requestId, status: "error", error: billAnalysisErrorCode(error) };
     }
     throw error;

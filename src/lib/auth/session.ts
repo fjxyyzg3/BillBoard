@@ -17,6 +17,6 @@ export async function requireAppSession() {
     throw new Error("Unauthorized");
   }
 
-  const context = await resolveHouseholdContext(db, { ...user, householdId: user.householdId, memberId: user.memberId }, { metadataOnly: true });
+  const context = await resolveHouseholdContext(db, { ...user, householdId: user.householdId, memberId: user.memberId });
   return { ...user, role: context.role } as AppSessionUser;
 }

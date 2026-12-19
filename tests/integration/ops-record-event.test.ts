@@ -11,7 +11,7 @@ if (existsSync(".env.example")) {
 import { AppEventType } from "@prisma/client";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-let db: typeof import("@/lib/db").physicalDb;
+let db: typeof import("@/lib/db").db;
 let recordAppEvent: typeof import("@/lib/ops/record-event").recordAppEvent;
 
 const createdEventIds: string[] = [];
@@ -23,7 +23,7 @@ let uniqueDateSequence = 0;
 
 beforeAll(async () => {
   assertSafeTestDatabase();
-  ({ physicalDb: db } = await import("@/lib/db"));
+  ({ db } = await import("@/lib/db"));
   ({ recordAppEvent } = await import("@/lib/ops/record-event"));
 });
 

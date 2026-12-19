@@ -1,7 +1,5 @@
 "use client";
 
-import { appendEncryption } from "@/lib/encryption/client";
-
 import { CalendarDays, Copy, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
@@ -107,8 +105,8 @@ export function TransactionEditorDrawer({
   const [occurredAt, setOccurredAt] = useState(record.occurredAtLocal);
   const [note, setNote] = useState(record.note ?? "");
   const [targetLedgerId, setTargetLedgerId] = useState(context?.ledgerId ?? "");
-  const [updateState, updateAction, isUpdating] = useActionState((previous: RecordEditorActionState, data: FormData) => submitRecordUpdate(previous, appendEncryption(data)), initialRecordEditorState);
-  const [deleteState, deleteAction, isDeleting] = useActionState((previous: RecordEditorActionState, data: FormData) => submitRecordDelete(previous, appendEncryption(data)), initialRecordEditorState);
+  const [updateState, updateAction, isUpdating] = useActionState(submitRecordUpdate, initialRecordEditorState);
+  const [deleteState, deleteAction, isDeleting] = useActionState(submitRecordDelete, initialRecordEditorState);
   const dirtyRef = useRef(false);
   const pendingRef = useRef(false);
   const isBusy = isUpdating || isDeleting;

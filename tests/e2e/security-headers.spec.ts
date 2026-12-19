@@ -25,6 +25,8 @@ test("serves the login document and its actual scripts and styles with MIME prot
   expect(document!.status()).toBe(200);
   const documentHeaders = await document!.allHeaders();
   expectSecurityHeaders(documentHeaders);
+  expect(documentHeaders["permissions-policy"]).toContain("camera=()");
+  expect(documentHeaders["permissions-policy"]).toContain("microphone=(self)");
   expect(documentHeaders["content-type"]).toMatch(/^text\/html(?:;|$)/i);
   await expect(page.getByRole("button", { name: "登录", exact: true })).toBeEnabled();
 
@@ -150,7 +152,7 @@ test("preserves login submissions and stricter policies on account pages and pri
     expect(response.headers()["cache-control"], path).toContain("no-store");
   }
   for (const path of [
-    "/api/records/export", "/api/household/view", "/api/household/encryption", "/api/downloads",
+    "/api/records/export", "/api/downloads",
     "/api/android/update", `/api/android/update/${"0".repeat(64)}`,
     "/api/windows/update", `/api/windows/update/${"0".repeat(64)}`,
   ]) {

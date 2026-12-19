@@ -1075,12 +1075,6 @@ describe("submitRecordDelete", () => {
   });
 });
 
-vi.mock("@/lib/encryption/request", () => ({
-  getHouseholdEncryptionStatus: async () => ({ mode: "UNENCRYPTED", revision: 0, generation: null, keyVersion: 0, isOwner: false, operation: null }),
-  withHouseholdEncryption: async (_input: unknown, work: () => Promise<unknown>) => work(),
-  extractEncryption: (form: FormData) => { form.delete("__householdEncryption"); return undefined; },
-}));
-
 function materializePageView<T>(node: T): Exclude<T, null> {
   const element = node as unknown as { type: unknown; props: { data?: unknown } };
   return (typeof element?.type === "function" && Object.hasOwn(element.props, "data") ? element.type(element.props) : node) as Exclude<T, null>;

@@ -3,7 +3,7 @@
 import { ArrowUpRight, Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { getMessages, type Locale } from "@/lib/i18n";
-import { HelpEntryScene, HelpImportScene, HelpReportsScene, HelpSecurityScene } from "@/components/help-showcase-scenes";
+import { HelpEntryScene, HelpImportScene, HelpReportsScene } from "@/components/help-showcase-scenes";
 import styles from "@/components/help-showcase.module.css";
 
 const stepDuration = 3200;
@@ -24,7 +24,7 @@ function subscribeVisibility(callback: () => void) {
   return () => document.removeEventListener("visibilitychange", callback);
 }
 
-type SceneKind = "security" | "entry" | "import" | "reports";
+type SceneKind = "entry" | "import" | "reports";
 
 function SceneFrame({ kind, locale, guide, Scene }: {
   kind: SceneKind;
@@ -113,7 +113,6 @@ function SceneFrame({ kind, locale, guide, Scene }: {
 
 export function HelpShowcase({ locale }: { locale: Locale }) {
   return <div className={styles.showcase} id="features">
-    <SceneFrame Scene={HelpSecurityScene} guide="encryption" kind="security" locale={locale} />
     <SceneFrame Scene={HelpEntryScene} guide="recording" kind="entry" locale={locale} />
     <SceneFrame Scene={HelpImportScene} guide="import-export" kind="import" locale={locale} />
     <SceneFrame Scene={HelpReportsScene} guide="reports" kind="reports" locale={locale} />

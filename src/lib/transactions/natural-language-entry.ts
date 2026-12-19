@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { CategoryType, NaturalLanguageRequestStatus, Prisma, TransactionType, UserStatus, type NaturalLanguageRequest as StoredRequest } from "@prisma/client";
 import { z } from "zod";
-import { getEncryptionContext } from "@/lib/encryption/request-context";
 import { db } from "@/lib/db";
 import { ProcessingConsentError, requireProcessingConsent } from "@/lib/processing/preferences";
 import { consumeVoiceAdmission, VoiceAdmissionError } from "@/lib/processing/voice-admission";
@@ -242,7 +241,6 @@ export async function getNaturalLanguageEntry(requestId: unknown, session: Sessi
       await lockRequest(tx, key);
       let row = await tx.naturalLanguageRequest.findUnique({ where: { householdId_createdByMemberId_clientRequestId: key } });
       if (row && originalContext && row.ledgerId !== originalContext.ledgerId) throw new Error("Unauthorized");
-      if (getEncryptionContext()?.readOnly && (!row || (row.status === NaturalLanguageRequestStatus.PROCESSING && (!row.leaseExpiresAt || row.leaseExpiresAt.getTime() <= Date.now())))) return { status: "unknown", requestId: key.clientRequestId };
       if (!row) {
         if (!originalContext) return { status: "error", requestId: key.clientRequestId, code: "CONTEXT_REQUIRED" };
         if (originalContext?.ledgerId && originalContext.ledgerId !== context.ledgerId) context = await assertMember(tx, session, originalContext.ledgerId);

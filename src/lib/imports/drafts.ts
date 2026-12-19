@@ -12,11 +12,7 @@ import {
 } from "@prisma/client";
 
 import { type HouseholdSession, resolveHouseholdContext } from "@/lib/auth/household-context";
-import { db, physicalDb } from "@/lib/db";
-import { bulkReplace, encryptionDatabase } from "@/lib/encryption/database";
-import { collectImportSourceAmounts, collectWechatLegacyAmounts, scanImportTransactions, shanghaiFinancialDate } from "@/lib/encryption/financial-queries";
-import { encryptRow } from "@/lib/encryption/protected-models";
-import { getEncryptionContext, isEncryptedRequest } from "@/lib/encryption/request-context";
+import { db } from "@/lib/db";
 import { acquireResourceLease, assertResourceLease, ResourceBusyError, runWithResourceLease, withResourceLease, type ResourceLease } from "@/lib/resources/admission";
 import { recordLedgerAudit } from "@/lib/transactions/audit";
 import { entryContextSchema, type EntryContext } from "@/lib/transactions/entry-context";
@@ -312,7 +308,6 @@ async function findExistingSourceAmounts(
   source: ImportSource,
   fingerprints: string[],
 ) {
-  if (isEncryptedRequest()) return collectImportSourceAmounts(tx, { householdId, source, fingerprints });
   const amountsByFingerprint = new Map<string, number[]>();
 
   for (const chunk of chunkArray(fingerprints, confirmImportChunkSize)) {
@@ -366,22 +361,6 @@ async function insertImportTransactions(
   const insertedFingerprints = new Set<string>();
 
   for (const chunk of chunkArray(rows, confirmImportChunkSize)) {
-    if (isEncryptedRequest()) {
-      const inserted = await tx.transaction.createManyAndReturn({
-        data: chunk.map((row) => ({
-          id: randomUUID(), householdId, ledgerId, type: row.transactionType,
-          actorMemberId: row.actorMemberId, createdByMemberId: row.createdByMemberId,
-          categoryId: row.categoryId, amountFen: row.amountFen, occurredAt: row.occurredAt,
-          note: row.note, source, sourceFingerprint: row.sourceFingerprint, sourceImportedAt: importedAt,
-        })),
-        skipDuplicates: true,
-        select: { sourceFingerprint: true },
-      });
-      for (const row of inserted) {
-        if (row.sourceFingerprint) insertedFingerprints.add(row.sourceFingerprint);
-      }
-      continue;
-    }
     const inserted = await tx.$queryRaw<Array<{ sourceFingerprint: string }>>(Prisma.sql`
       INSERT INTO "Transaction" (
         "id",
@@ -709,11 +688,6 @@ async function findSourceDuplicateAmounts(
   fingerprints: string[],
 ) {
   const amountByFingerprint = new Map<string, number>();
-  if (isEncryptedRequest()) {
-    const amounts = await collectImportSourceAmounts(db, { householdId, source, fingerprints });
-    for (const [fingerprint, values] of amounts) amountByFingerprint.set(fingerprint, values[values.length - 1]);
-    return amountByFingerprint;
-  }
 
   for (const chunk of chunkArray(fingerprints, confirmImportChunkSize)) {
     const rows = await db.transaction.findMany({
@@ -756,7 +730,6 @@ async function findWechatLegacyAmountsByOccurredAt(
         .map((row) => [wechatLegacyOccurredAtKey(row.occurredAt), row.occurredAt]),
     ).values(),
   );
-  if (isEncryptedRequest()) return collectWechatLegacyAmounts(db, { householdId, occurredAt: occurredAtValues });
 
   for (const chunk of chunkArray(occurredAtValues, confirmImportChunkSize)) {
     const transactions = await db.transaction.findMany({
@@ -794,7 +767,6 @@ async function findWechatLegacyAmountsByOccurredAtForConfirmation(
         .map((row) => [wechatLegacyOccurredAtKey(row.occurredAt), row.occurredAt]),
     ).values(),
   );
-  if (isEncryptedRequest()) return collectWechatLegacyAmounts(tx, { householdId, occurredAt: occurredAtValues });
 
   for (const chunk of chunkArray(occurredAtValues, confirmImportChunkSize)) {
     const transactions = await tx.transaction.findMany({
@@ -907,28 +879,6 @@ async function findPossibleDuplicateCandidatesByKey(input: {
     amountsByDate.set(row.occurredAtDate, entry);
   }
   if (amountsByDate.size === 0) return candidatesByKey;
-
-  if (isEncryptedRequest()) {
-    for await (const transaction of scanImportTransactions(db, { householdId: input.householdId, excludeDeleted: true })) {
-      const occurredDate = shanghaiFinancialDate(transaction.occurredAt);
-      const entry = amountsByDate.get(occurredDate);
-      if (
-        transaction.source === input.source ||
-        !entry?.amounts.has(transaction.amountFen) ||
-        !entry.types.has(transaction.type)
-      ) {
-        continue;
-      }
-      const key = possibleDuplicateLookupKey(occurredDate, transaction.amountFen, transaction.type);
-      const candidates = candidatesByKey.get(key) ?? [];
-      candidates.push(transaction);
-      candidatesByKey.set(key, candidates);
-    }
-    for (const candidates of candidatesByKey.values()) {
-      candidates.sort((left, right) => left.occurredAt.getTime() - right.occurredAt.getTime());
-    }
-    return candidatesByKey;
-  }
 
   for (const [occurredDate, { amounts, types }] of amountsByDate) {
     const { nextStart, start } = shanghaiDayBounds(occurredDate);
@@ -1425,19 +1375,14 @@ export async function createAlipayImportDraft(input: {
 const paymentImportSources = [WECHAT_PAY_SOURCE, ALIPAY_SOURCE] as const;
 
 async function recomputeDraftDuplicatesAfterActorChange(input: {
-  physical: Prisma.TransactionClient;
   tx: Prisma.TransactionClient;
-  householdId: string;
   draftId: string;
-  draftLedgerId: string;
   draftSource: ImportSource;
   previousActorByRowId: Map<string, string | null>;
   changedRowIds: string[];
 }) {
   if (input.changedRowIds.length === 0) return;
 
-  const encContext = getEncryptionContext();
-  const encrypted = encContext?.mode === "ENCRYPTED";
   const now = new Date();
 
   for (const idChunk of chunkArray(input.changedRowIds, confirmImportChunkSize)) {
@@ -1446,7 +1391,12 @@ async function recomputeDraftDuplicatesAfterActorChange(input: {
       orderBy: { id: "asc" },
     });
 
-    const replacements: Array<Record<string, unknown>> = [];
+    const updates: Array<{
+      id: string;
+      duplicate_candidates: Prisma.InputJsonValue;
+      user_decision: ImportRowDecision;
+      updated_at: string;
+    }> = [];
     for (const row of rows) {
       if (isProtectedRefundReason(row.skipReason)) continue;
       const previousActor = input.previousActorByRowId.get(row.id);
@@ -1470,33 +1420,24 @@ async function recomputeDraftDuplicatesAfterActorChange(input: {
             })
           : row.userDecision;
 
-      const updatedRow: Record<string, unknown> = {
-        ...row,
-        duplicateCandidates: newCandidates,
-        userDecision: nextDecision,
-        updatedAt: now,
-      };
-      replacements.push(
-        encrypted
-          ? await encryptRow(
-              "importDraftRow",
-              updatedRow,
-              encContext!.ring!,
-              input.householdId,
-              "",
-              input.draftLedgerId,
-            )
-          : updatedRow,
-      );
+      updates.push({
+        id: row.id,
+        duplicate_candidates: newCandidates,
+        user_decision: nextDecision,
+        updated_at: now.toISOString(),
+      });
     }
 
-    if (replacements.length > 0) {
-      await bulkReplace(
-        input.physical,
-        "importDraftRow",
-        replacements,
-        encrypted ? undefined : ["duplicateCandidates", "userDecision", "updatedAt"],
-      );
+    for (const batch of chunkArray(updates, 500)) {
+      const json = JSON.stringify(batch);
+      await input.tx.$executeRaw(Prisma.sql`
+        UPDATE "ImportDraftRow" AS t
+        SET "duplicate_candidates" = v."duplicate_candidates",
+            "user_decision" = v."user_decision",
+            "updated_at" = v."updated_at"
+        FROM jsonb_populate_recordset(NULL::"ImportDraftRow", ${json}::jsonb) AS v
+        WHERE t."id" = v."id"
+      `);
     }
   }
 }
@@ -1513,8 +1454,7 @@ export async function saveImportDraftMemberMappings(
     return;
   }
 
-  await physicalDb.$transaction(async (physical) => {
-    const tx = encryptionDatabase(physical, true);
+  await db.$transaction(async (tx) => {
     await authorizeDraftMutation(tx, draftId, sessionUser);
     const lockedDraftRows = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id"
@@ -1667,11 +1607,8 @@ export async function saveImportDraftMemberMappings(
     }
 
     await recomputeDraftDuplicatesAfterActorChange({
-      physical,
       tx,
-      householdId: sessionUser.householdId,
       draftId: draft.id,
-      draftLedgerId: draft.ledgerId,
       draftSource: draft.source as ImportSource,
       previousActorByRowId,
       changedRowIds: candidateRowIds,
@@ -1687,8 +1624,7 @@ export async function savePaymentImportDraftOwnerMember(
 ) {
   await requireHouseholdMember(sessionUser);
 
-  await physicalDb.$transaction(async (physical) => {
-    const tx = encryptionDatabase(physical, true);
+  await db.$transaction(async (tx) => {
     await authorizeDraftMutation(tx, draftId, sessionUser);
     const lockedDraftRows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id"
@@ -1813,11 +1749,8 @@ export async function savePaymentImportDraftOwnerMember(
     }
 
     await recomputeDraftDuplicatesAfterActorChange({
-      physical,
       tx,
-      householdId: sessionUser.householdId,
       draftId: draft.id,
-      draftLedgerId: draft.ledgerId,
       draftSource: draft.source as ImportSource,
       previousActorByRowId,
       changedRowIds: candidateRowIds,

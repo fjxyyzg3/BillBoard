@@ -10,9 +10,6 @@ import {
 } from "@prisma/client";
 import ExcelJS from "exceljs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHouseholdCode, createKeyRing, encodeHouseholdCode, sealKeyRing } from "@/lib/encryption/crypto";
-import { runEncryptionContext } from "@/lib/encryption/request-context";
-import { encodeViewData } from "@/lib/encryption/view-data";
 import { parseRecordExportInput, RecordExportError } from "@/lib/exports/input";
 import { generateRecordExport } from "@/lib/exports/service";
 import {
@@ -59,12 +56,18 @@ vi.mock("next/headers", () => ({
   ),
 }));
 
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NOT_FOUND");
+  },
+}));
+
 vi.mock("@/lib/i18n-server", () => ({
   getServerLocale: vi.fn(async () => "zh-CN" as const),
 }));
 
 let db: typeof import("@/lib/db").db;
-let viewRoutePost: typeof import("@/app/api/household/view/route").POST;
+let loadRecordsPage: typeof import("@/app/(app)/records/loader").loadRecordsPage;
 let searchRoutePost: typeof import("@/app/(app)/records/search/route").POST;
 const householdIds: string[] = [];
 const userIds: string[] = [];
@@ -72,7 +75,7 @@ const artifacts: Array<Awaited<ReturnType<typeof generateRecordExport>>> = [];
 
 beforeAll(async () => {
   ({ db } = await import("@/lib/db"));
-  ({ POST: viewRoutePost } = await import("@/app/api/household/view/route"));
+  ({ loadRecordsPage } = await import("@/app/(app)/records/loader"));
   ({ POST: searchRoutePost } = await import("@/app/(app)/records/search/route"));
 });
 
@@ -121,7 +124,7 @@ async function readWorkbookNotes(
   return notes;
 }
 
-async function createBatchFixture(encrypted: boolean) {
+async function createBatchFixture() {
   const [ownerUser, outsiderUser] = await Promise.all([
     db.user.create({
       data: { email: `batch-view-owner-${randomUUID()}@example.test`, displayName: "Owner", passwordHash: "not-used" },
@@ -133,7 +136,7 @@ async function createBatchFixture(encrypted: boolean) {
   userIds.push(ownerUser.id, outsiderUser.id);
 
   const [household, otherHousehold] = await Promise.all([
-    db.household.create({ data: { name: encrypted ? "Enc Batch View" : "Plain Batch View" } }),
+    db.household.create({ data: { name: "Batch View Household" } }),
     db.household.create({ data: { name: "Foreign Batch Household" } }),
   ]);
   householdIds.push(household.id, otherHousehold.id);
@@ -164,47 +167,10 @@ async function createBatchFixture(encrypted: boolean) {
     role: "OWNER" as const,
   };
 
-  let encodedCode: string | null = null;
-  let ring: ReturnType<typeof createKeyRing> | null = null;
-  if (encrypted) {
-    const code = createHouseholdCode(household.id);
-    encodedCode = encodeHouseholdCode(code);
-    ring = createKeyRing(code);
-    await db.householdEncryption.create({
-      data: {
-        householdId: household.id,
-        mode: "ENCRYPTED",
-        revision: 1,
-        generation: ring.generation,
-        keyVersion: ring.currentKeyVersion,
-        sealedKeyRing: await sealKeyRing(code, ring),
-      },
-    });
-  }
-
-  async function run<T>(fn: () => Promise<T>): Promise<T> {
-    if (!encrypted || !ring) return fn();
-    return runEncryptionContext(
-      {
-        session,
-        mode: "ENCRYPTED",
-        configMode: "ENCRYPTED",
-        revision: 1,
-        ring: structuredClone(ring),
-        expiresAt: Date.now() + 180_000,
-        disposed: false,
-        readOnly: false,
-      },
-      fn,
-    );
-  }
-
-  const [defaultLedger, travelLedger] = await run(() =>
-    Promise.all([
-      db.ledger.create({ data: { householdId: household.id, name: "Default", isDefault: true } }),
-      db.ledger.create({ data: { householdId: household.id, name: "Travel", isDefault: false } }),
-    ]),
-  );
+  const [defaultLedger, travelLedger] = await Promise.all([
+    db.ledger.create({ data: { householdId: household.id, name: "Default", isDefault: true } }),
+    db.ledger.create({ data: { householdId: household.id, name: "Travel", isDefault: false } }),
+  ]);
 
   const otherLedger = await db.ledger.create({
     data: { householdId: otherHousehold.id, name: "Other Default", isDefault: true },
@@ -229,98 +195,94 @@ async function createBatchFixture(encrypted: boolean) {
   const fp2 = `batch-fp-2-${randomUUID()}`;
   const fpDeleted = `batch-fp-del-${randomUUID()}`;
 
-  const { completedDraft, pendingDraft } = await run(async () => {
-    const completed = await db.importDraft.create({
-      data: {
+  const completedDraft = await db.importDraft.create({
+    data: {
+      householdId: household.id,
+      ledgerId: defaultLedger.id,
+      createdByMemberId: ownerMember.id,
+      source: WECHAT_PAY_SOURCE,
+      status: ImportDraftStatus.COMPLETED,
+      completedAt: new Date("2026-06-12T08:00:00Z"),
+      fileName: "wechat_pay.xlsx",
+    },
+  });
+  const pendingDraft = await db.importDraft.create({
+    data: {
+      householdId: household.id,
+      ledgerId: defaultLedger.id,
+      createdByMemberId: ownerMember.id,
+      source: WECHAT_PAY_SOURCE,
+      status: ImportDraftStatus.PENDING,
+      fileName: "wechat_pay.xlsx",
+    },
+  });
+
+  await db.importDraftRow.createMany({
+    data: [
+      { draftId: completedDraft.id, rowNumber: 1, status: ImportDraftRowStatus.READY, userDecision: ImportRowDecision.KEEP, sourceFingerprint: fp1 },
+      { draftId: completedDraft.id, rowNumber: 2, status: ImportDraftRowStatus.POSSIBLE_DUPLICATE, userDecision: ImportRowDecision.KEEP, sourceFingerprint: fp2 },
+      { draftId: completedDraft.id, rowNumber: 3, status: ImportDraftRowStatus.READY, userDecision: ImportRowDecision.KEEP, sourceFingerprint: fpDeleted },
+    ],
+  });
+
+  await db.transaction.createMany({
+    data: [
+      {
         householdId: household.id,
         ledgerId: defaultLedger.id,
+        type: TransactionType.EXPENSE,
+        categoryId: dining.id,
+        actorMemberId: ownerMember.id,
         createdByMemberId: ownerMember.id,
+        amountFen: 2000,
+        occurredAt: new Date("2026-06-10T04:00:00.000Z"),
+        note: "批次咖啡",
         source: WECHAT_PAY_SOURCE,
-        status: ImportDraftStatus.COMPLETED,
-        completedAt: new Date("2026-06-12T08:00:00Z"),
-        fileName: "wechat_pay.xlsx",
+        sourceFingerprint: fp1,
+        sourceImportedAt: new Date("2026-06-12T08:00:00Z"),
       },
-    });
-    const pending = await db.importDraft.create({
-      data: {
+      {
+        householdId: household.id,
+        ledgerId: travelLedger.id,
+        type: TransactionType.EXPENSE,
+        categoryId: dining.id,
+        actorMemberId: ownerMember.id,
+        createdByMemberId: ownerMember.id,
+        amountFen: 3500,
+        occurredAt: new Date("2026-06-11T04:00:00.000Z"),
+        note: "批次车票",
+        source: WECHAT_PAY_SOURCE,
+        sourceFingerprint: fp2,
+        sourceImportedAt: new Date("2026-06-12T08:00:00Z"),
+      },
+      {
         householdId: household.id,
         ledgerId: defaultLedger.id,
+        type: TransactionType.EXPENSE,
+        categoryId: dining.id,
+        actorMemberId: ownerMember.id,
         createdByMemberId: ownerMember.id,
+        amountFen: 5000,
+        occurredAt: new Date("2026-06-11T05:00:00.000Z"),
+        note: "已删批次记录",
         source: WECHAT_PAY_SOURCE,
-        status: ImportDraftStatus.PENDING,
-        fileName: "wechat_pay.xlsx",
+        sourceFingerprint: fpDeleted,
+        sourceImportedAt: new Date("2026-06-12T08:00:00Z"),
+        deletedAt: new Date("2026-06-12T09:00:00Z"),
       },
-    });
-
-    await db.importDraftRow.createMany({
-      data: [
-        { draftId: completed.id, rowNumber: 1, status: ImportDraftRowStatus.READY, userDecision: ImportRowDecision.KEEP, sourceFingerprint: fp1 },
-        { draftId: completed.id, rowNumber: 2, status: ImportDraftRowStatus.POSSIBLE_DUPLICATE, userDecision: ImportRowDecision.KEEP, sourceFingerprint: fp2 },
-        { draftId: completed.id, rowNumber: 3, status: ImportDraftRowStatus.READY, userDecision: ImportRowDecision.KEEP, sourceFingerprint: fpDeleted },
-      ],
-    });
-
-    await db.transaction.createMany({
-      data: [
-        {
-          householdId: household.id,
-          ledgerId: defaultLedger.id,
-          type: TransactionType.EXPENSE,
-          categoryId: dining.id,
-          actorMemberId: ownerMember.id,
-          createdByMemberId: ownerMember.id,
-          amountFen: 2000,
-          occurredAt: new Date("2026-06-10T04:00:00.000Z"),
-          note: "批次咖啡",
-          source: WECHAT_PAY_SOURCE,
-          sourceFingerprint: fp1,
-          sourceImportedAt: new Date("2026-06-12T08:00:00Z"),
-        },
-        {
-          householdId: household.id,
-          ledgerId: travelLedger.id,
-          type: TransactionType.EXPENSE,
-          categoryId: dining.id,
-          actorMemberId: ownerMember.id,
-          createdByMemberId: ownerMember.id,
-          amountFen: 3500,
-          occurredAt: new Date("2026-06-11T04:00:00.000Z"),
-          note: "批次车票",
-          source: WECHAT_PAY_SOURCE,
-          sourceFingerprint: fp2,
-          sourceImportedAt: new Date("2026-06-12T08:00:00Z"),
-        },
-        {
-          householdId: household.id,
-          ledgerId: defaultLedger.id,
-          type: TransactionType.EXPENSE,
-          categoryId: dining.id,
-          actorMemberId: ownerMember.id,
-          createdByMemberId: ownerMember.id,
-          amountFen: 5000,
-          occurredAt: new Date("2026-06-11T05:00:00.000Z"),
-          note: "已删批次记录",
-          source: WECHAT_PAY_SOURCE,
-          sourceFingerprint: fpDeleted,
-          sourceImportedAt: new Date("2026-06-12T08:00:00Z"),
-          deletedAt: new Date("2026-06-12T09:00:00Z"),
-        },
-        {
-          householdId: household.id,
-          ledgerId: defaultLedger.id,
-          type: TransactionType.EXPENSE,
-          categoryId: dining.id,
-          actorMemberId: ownerMember.id,
-          createdByMemberId: ownerMember.id,
-          amountFen: 9900,
-          occurredAt: new Date("2026-06-10T05:00:00.000Z"),
-          note: "非本批手工记录",
-          source: null,
-        },
-      ],
-    });
-
-    return { completedDraft: completed, pendingDraft: pending };
+      {
+        householdId: household.id,
+        ledgerId: defaultLedger.id,
+        type: TransactionType.EXPENSE,
+        categoryId: dining.id,
+        actorMemberId: ownerMember.id,
+        createdByMemberId: ownerMember.id,
+        amountFen: 9900,
+        occurredAt: new Date("2026-06-10T05:00:00.000Z"),
+        note: "非本批手工记录",
+        source: null,
+      },
+    ],
   });
 
   return {
@@ -333,185 +295,169 @@ async function createBatchFixture(encrypted: boolean) {
     foreignCompletedDraft,
     fp1,
     fp2,
-    code: encodedCode,
     session,
-    run,
   };
 }
 
 describe("records import batch filter, 404 pass-through, and batch export", () => {
-  for (const encrypted of [false, true]) {
-    const label = encrypted ? "encrypted" : "unencrypted";
+  it("filters records & summary by completed batch, preserves household activeCount, and exports batch", async () => {
+    const f = await createBatchFixture();
 
-    it(`filters records & summary by completed batch, preserves household activeCount, and exports batch (${label})`, async () => {
-      const f = await createBatchFixture(encrypted);
+    const importBatch = await resolveCompletedImportBatchQuery(f.completedDraft.id, f.session);
+    expect(importBatch).not.toBeNull();
 
-      await f.run(async () => {
-        const importBatch = await resolveCompletedImportBatchQuery(f.completedDraft.id, f.session);
-        expect(importBatch).not.toBeNull();
+    const rangeBounds = {
+      from: new Date("2026-06-01T00:00:00.000+08:00"),
+      to: new Date("2026-06-30T23:59:59.999+08:00"),
+    };
 
-        const rangeBounds = {
-          from: new Date("2026-06-01T00:00:00.000+08:00"),
-          to: new Date("2026-06-30T23:59:59.999+08:00"),
-        };
+    // 1. Household-wide batch view
+    const allBatch = await queryRecordsPageWithSummary({
+      householdId: f.household.id,
+      currentMemberId: f.ownerMember.id,
+      rangeBounds,
+      importBatch: importBatch!,
+      pageSize: 100,
+      pageNumber: 1,
+    });
+    expect(allBatch.batchActiveCount).toBe(2);
+    expect(allBatch.summary).toMatchObject({ totalCount: 2, expenseFen: 5500 });
+    expect(allBatch.records.map((r) => r.note)).toEqual(["批次车票", "批次咖啡"]);
+    // Never expose source or sourceFingerprint on RecordListItem
+    for (const item of allBatch.records) {
+      expect("source" in item).toBe(false);
+      expect("sourceFingerprint" in item).toBe(false);
+    }
 
-        // 1. Household-wide batch view
-        const allBatch = await queryRecordsPageWithSummary({
-          householdId: f.household.id,
-          currentMemberId: f.ownerMember.id,
-          rangeBounds,
-          importBatch: importBatch!,
-          pageSize: 100,
-          pageNumber: 1,
-        });
-        expect(allBatch.batchActiveCount).toBe(2);
-        expect(allBatch.summary).toMatchObject({ totalCount: 2, expenseFen: 5500 });
-        expect(allBatch.records.map((r) => r.note)).toEqual(["批次车票", "批次咖啡"]);
-        // Never expose source or sourceFingerprint on RecordListItem
-        for (const item of allBatch.records) {
-          expect("source" in item).toBe(false);
-          expect("sourceFingerprint" in item).toBe(false);
-        }
+    // 2. Narrowed ledger + search inside same batch: batchActiveCount stays household-wide (2)
+    const narrowed = await queryRecordsPageWithSummary({
+      householdId: f.household.id,
+      currentMemberId: f.ownerMember.id,
+      ledgerId: f.defaultLedger.id,
+      rangeBounds,
+      search: "咖啡",
+      importBatch: importBatch!,
+      pageSize: 100,
+      pageNumber: 1,
+    });
+    expect(narrowed.batchActiveCount).toBe(2);
+    expect(narrowed.summary).toMatchObject({ totalCount: 1, expenseFen: 2000 });
+    expect(narrowed.records.map((r) => r.note)).toEqual(["批次咖啡"]);
 
-        // 2. Narrowed ledger + search inside same batch: batchActiveCount stays household-wide (2)
-        const narrowed = await queryRecordsPageWithSummary({
-          householdId: f.household.id,
-          currentMemberId: f.ownerMember.id,
-          ledgerId: f.defaultLedger.id,
-          rangeBounds,
-          search: "咖啡",
-          importBatch: importBatch!,
-          pageSize: 100,
-          pageNumber: 1,
-        });
-        expect(narrowed.batchActiveCount).toBe(2);
-        expect(narrowed.summary).toMatchObject({ totalCount: 1, expenseFen: 2000 });
-        expect(narrowed.records.map((r) => r.note)).toEqual(["批次咖啡"]);
+    // 3. Pure-scalar banner DTO serializes cleanly without fingerprints
+    const banner: ImportBatchBanner = {
+      draftId: importBatch!.draftId,
+      source: importBatch!.source,
+      completedAt: importBatch!.completedAt,
+      ledgerId: importBatch!.ledgerId,
+      ledgerName: importBatch!.ledgerName,
+      ledgerArchivedAt: importBatch!.ledgerArchivedAt,
+      importedCount: importBatch!.importedCount,
+      activeCount: narrowed.batchActiveCount!,
+    };
+    const encoded = JSON.stringify(banner);
+    expect(encoded).not.toContain(f.fp1);
+    expect(encoded).not.toContain(f.fp2);
 
-        // 3. Pure-scalar banner DTO passes encodeViewData cleanly
-        const banner: ImportBatchBanner = {
-          draftId: importBatch!.draftId,
-          source: importBatch!.source,
-          completedAt: importBatch!.completedAt,
-          ledgerId: importBatch!.ledgerId,
-          ledgerName: importBatch!.ledgerName,
-          ledgerArchivedAt: importBatch!.ledgerArchivedAt,
-          importedCount: importBatch!.importedCount,
-          activeCount: narrowed.batchActiveCount!,
-        };
-        const encoded = JSON.stringify(encodeViewData(banner));
-        expect(encoded).not.toContain(f.fp1);
-        expect(encoded).not.toContain(f.fp2);
-
-        // 4. Export pre-lease validation rejects invalid/pending/foreign draft with invalid_input & ZERO quota deduction
-        for (const badDraftId of [f.pendingDraft.id, f.foreignCompletedDraft.id, "missing-draft-id"]) {
-          await expect(
-            generateRecordExport(
-              f.session,
-              parseRecordExportInput({
-                from: "2026-06-01",
-                to: "2026-06-30",
-                locale: "zh-CN",
-                filters: { importDraftId: badDraftId },
-              }),
-            ),
-          ).rejects.toSatisfy((error: unknown) => error instanceof RecordExportError && error.code === "invalid_input");
-        }
-        expect(await db.resourceWindow.count()).toBe(0);
-        expect(await db.resourceLease.count()).toBe(0);
-
-        // 5. Valid batch export exports ONLY matching batch transactions
-        const artifact = await generateRecordExport(
+    // 4. Export pre-lease validation rejects invalid/pending/foreign draft with invalid_input & ZERO quota deduction
+    for (const badDraftId of [f.pendingDraft.id, f.foreignCompletedDraft.id, "missing-draft-id"]) {
+      await expect(
+        generateRecordExport(
           f.session,
           parseRecordExportInput({
             from: "2026-06-01",
             to: "2026-06-30",
             locale: "zh-CN",
-            filters: { importDraftId: f.completedDraft.id },
+            filters: { importDraftId: badDraftId },
           }),
-        );
-        artifacts.push(artifact);
-        const rows = await readWorkbookNotes(artifact, f.session);
-        expect(rows).toHaveLength(2);
-        expect(rows.some((line) => line.includes("批次咖啡"))).toBe(true);
-        expect(rows.some((line) => line.includes("批次车票"))).toBe(true);
-        expect(rows.some((line) => line.includes("非本批手工记录"))).toBe(false);
-        expect(rows.some((line) => line.includes("已删批次记录"))).toBe(false);
-      });
-    }, 30_000);
+        ),
+      ).rejects.toSatisfy((error: unknown) => error instanceof RecordExportError && error.code === "invalid_input");
+    }
+    expect(await db.resourceWindow.count()).toBe(0);
+    expect(await db.resourceLease.count()).toBe(0);
 
-    it(`returns 404 without existence leaks on /api/household/view and /records/search (${label})`, async () => {
-      const f = await createBatchFixture(encrypted);
-      mockState.session = f.session;
+    // 5. Valid batch export exports ONLY matching batch transactions
+    const artifact = await generateRecordExport(
+      f.session,
+      parseRecordExportInput({
+        from: "2026-06-01",
+        to: "2026-06-30",
+        locale: "zh-CN",
+        filters: { importDraftId: f.completedDraft.id },
+      }),
+    );
+    artifacts.push(artifact);
+    const rows = await readWorkbookNotes(artifact, f.session);
+    expect(rows).toHaveLength(2);
+    expect(rows.some((line) => line.includes("批次咖啡"))).toBe(true);
+    expect(rows.some((line) => line.includes("批次车票"))).toBe(true);
+    expect(rows.some((line) => line.includes("非本批手工记录"))).toBe(false);
+    expect(rows.some((line) => line.includes("已删批次记录"))).toBe(false);
+  }, 30_000);
 
-      const encryptionPayload = encrypted ? { code: f.code!, revision: 1 } : undefined;
+  it("returns 404 without existence leaks on loadRecordsPage and /records/search", async () => {
+    const f = await createBatchFixture();
+    mockState.session = f.session;
 
-      async function callView(search: string) {
-        return viewRoutePost(
-          new Request("http://127.0.0.1:2500/api/household/view", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Origin: "http://127.0.0.1:2500",
-              Host: "127.0.0.1:2500",
-              "Sec-Fetch-Site": "same-origin",
-            },
-            body: JSON.stringify({
-              page: "records",
-              search,
-              ...(encryptionPayload ? { encryption: encryptionPayload } : {}),
-            }),
+    // Invalid, pending, foreign, and multi-value importDraft -> notFound()
+    for (const badImportDraft of [
+      f.pendingDraft.id,
+      f.foreignCompletedDraft.id,
+      "does-not-exist",
+      [f.completedDraft.id, f.completedDraft.id],
+    ]) {
+      await expect(
+        loadRecordsPage({
+          searchParams: Promise.resolve({
+            mode: "all",
+            ledger: "all",
+            importDraft: badImportDraft,
           }),
-        );
-      }
+        }),
+      ).rejects.toThrow("NOT_FOUND");
+    }
 
-      // Invalid, pending, foreign, and multi-value importDraft -> 404 { error: "not_found" }
-      for (const badSearch of [
-        `mode=all&ledger=all&importDraft=${f.pendingDraft.id}`,
-        `mode=all&ledger=all&importDraft=${f.foreignCompletedDraft.id}`,
-        "mode=all&ledger=all&importDraft=does-not-exist",
-        `mode=all&ledger=all&importDraft=${f.completedDraft.id}&importDraft=${f.completedDraft.id}`,
-      ]) {
-        const res = await callView(badSearch);
-        expect(res.status).toBe(404);
-        expect(await res.json()).toEqual({ error: "not_found" });
-      }
+    // Valid completed draft -> returns pure-scalar importBatchBanner with zero fingerprints
+    const okData = await loadRecordsPage({
+      searchParams: Promise.resolve({
+        mode: "all",
+        ledger: "all",
+        importDraft: f.completedDraft.id,
+      }),
+    });
+    expect(okData.importBatchBanner).toMatchObject({
+      draftId: f.completedDraft.id,
+      importedCount: 3,
+      activeCount: 2,
+    });
+    const rawJson = JSON.stringify(okData);
+    expect(rawJson).toContain("importBatchBanner");
+    expect(rawJson).not.toContain(f.fp1);
+    expect(rawJson).not.toContain(f.fp2);
 
-      // Valid completed draft -> 200 with pure-scalar importBatchBanner and zero fingerprints
-      const okRes = await callView(`mode=all&ledger=all&importDraft=${f.completedDraft.id}`);
-      expect(okRes.status).toBe(200);
-      const rawJson = await okRes.text();
-      expect(rawJson).toContain("importBatchBanner");
-      expect(rawJson).not.toContain(f.fp1);
-      expect(rawJson).not.toContain(f.fp2);
+    // /records/search validates importDraft similarly
+    async function callSearch(returnTo: string) {
+      const form = new FormData();
+      form.set("returnTo", returnTo);
+      form.set("search", "咖啡");
+      return searchRoutePost(
+        new Request("http://127.0.0.1:2500/records/search", {
+          method: "POST",
+          headers: {
+            Origin: "http://127.0.0.1:2500",
+            Host: "127.0.0.1:2500",
+          },
+          body: form,
+        }),
+      );
+    }
 
-      // /records/search validates importDraft similarly
-      async function callSearch(returnTo: string) {
-        const form = new FormData();
-        form.set("returnTo", returnTo);
-        form.set("search", "咖啡");
-        if (encryptionPayload) {
-          form.set("__householdEncryption", JSON.stringify(encryptionPayload));
-        }
-        return searchRoutePost(
-          new Request("http://127.0.0.1:2500/records/search", {
-            method: "POST",
-            headers: {
-              Origin: "http://127.0.0.1:2500",
-              Host: "127.0.0.1:2500",
-            },
-            body: form,
-          }),
-        );
-      }
+    expect((await callSearch(`/records?importDraft=${f.pendingDraft.id}`)).status).toBe(404);
+    expect((await callSearch(`/records?importDraft=${f.foreignCompletedDraft.id}`)).status).toBe(404);
+    expect((await callSearch(`/records?importDraft=${f.completedDraft.id}&importDraft=other`)).status).toBe(404);
 
-      expect((await callSearch(`/records?importDraft=${f.pendingDraft.id}`)).status).toBe(404);
-      expect((await callSearch(`/records?importDraft=${f.foreignCompletedDraft.id}`)).status).toBe(404);
-      expect((await callSearch(`/records?importDraft=${f.completedDraft.id}&importDraft=other`)).status).toBe(404);
-
-      const validSearchRes = await callSearch(`/records?mode=all&ledger=all&importDraft=${f.completedDraft.id}`);
-      expect(validSearchRes.status).toBe(303);
-      expect(validSearchRes.headers.get("location")).toContain(`importDraft=${f.completedDraft.id}`);
-    }, 30_000);
-  }
+    const validSearchRes = await callSearch(`/records?mode=all&ledger=all&importDraft=${f.completedDraft.id}`);
+    expect(validSearchRes.status).toBe(303);
+    expect(validSearchRes.headers.get("location")).toContain(`importDraft=${f.completedDraft.id}`);
+  }, 30_000);
 });

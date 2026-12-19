@@ -5,7 +5,6 @@ import ExcelJS from "exceljs";
 import { getCategoryDisplayName, getLedgerDisplayName, getMemberDisplayName, getMessages, type Locale } from "@/lib/i18n";
 import { formatFen } from "@/lib/money";
 import { RecordExportError } from "./input";
-import { exportCipher } from "./encrypted-file";
 
 export const MAX_RECORD_EXPORT_ROWS = 100_000;
 export const MAX_RECORD_EXPORT_BYTES = 32 * 1024 * 1024;
@@ -53,13 +52,11 @@ export async function writeRecordExportWorkbook(
   filename: string,
   rows: AsyncIterable<RecordExportRow>,
   locale: Locale,
-  options: { signal?: AbortSignal; encryptionKey?: Buffer } = {},
+  options: { signal?: AbortSignal } = {},
 ) {
   if (options.signal?.aborted) throw new RecordExportError("cancelled");
   const labels = getMessages(locale).safeguards.exports;
   const file = await fs.open(/* turbopackIgnore: true */ filename, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
-  const encrypted = options.encryptionKey ? exportCipher(options.encryptionKey) : null;
-  if (encrypted) await file.writeFile(encrypted.header);
   let outputBytes = 0;
   let failure: Error | undefined;
   // Keep the ZIP writer settling even after a disk limit. Discarding further bounded
@@ -69,14 +66,10 @@ export async function writeRecordExportWorkbook(
       outputBytes += chunk.byteLength;
       if (outputBytes > MAX_RECORD_EXPORT_BYTES) failure ??= new RecordExportError("too_large");
       if (failure) { callback(); return; }
-      file.writeFile(encrypted ? encrypted.cipher.update(chunk) : chunk).then(() => callback(), () => { failure ??= new RecordExportError("unavailable"); callback(); });
+      file.writeFile(chunk).then(() => callback(), () => { failure ??= new RecordExportError("unavailable"); callback(); });
     },
     final(callback) {
-      const finish = async () => {
-        if (encrypted && !failure) await file.writeFile(Buffer.concat([encrypted.cipher.final(), encrypted.cipher.getAuthTag()]));
-        await file.close();
-      };
-      finish().then(() => callback(), () => { failure ??= new RecordExportError("unavailable"); callback(); });
+      file.close().then(() => callback(), () => { failure ??= new RecordExportError("unavailable"); callback(); });
     },
   });
   const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: output, useSharedStrings: false, useStyles: true });

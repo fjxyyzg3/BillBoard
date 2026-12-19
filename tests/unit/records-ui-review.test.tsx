@@ -29,13 +29,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: harness.push, replace: harness.replace }),
   useSearchParams: () => new URLSearchParams(harness.query),
 }));
-vi.mock("@/lib/encryption/client", () => ({
-  getEncryptionInput: () => ({ code: "test-code", revision: 3 }),
-  appendEncryption: (form: FormData) => {
-    form.set("__householdEncryption", JSON.stringify({ code: "test-code", revision: 3 }));
-    return form;
-  },
-}));
 
 type ElementProps = { children?: ReactNode; [key: string]: unknown };
 function elements(node: ReactNode): Array<ReactElement<ElementProps>> {
@@ -93,7 +86,7 @@ describe("record search submission", () => {
     expect(elements(tree).find((node) => node.props.name === "amountExact")?.props.value).toBe("250");
   });
 
-  it("adds encrypted search to browser history and sends the household key", async () => {
+  it("adds search to browser history without sending encryption fields", async () => {
     harness.fetch.mockResolvedValue({ ok: true, url: "http://localhost/records?search=opaque" });
     const form = elements(render()).filter((node) => node.type === "form")[0];
     expect(form.props.onSubmit).toBeTypeOf("function");
@@ -101,7 +94,7 @@ describe("record search submission", () => {
     await (form.props.onSubmit as (event: unknown) => Promise<void>)(event);
     expect(event.defaultPrevented).toBe(true);
     const request = harness.fetch.mock.calls[0][1];
-    expect(request.body.get("__householdEncryption")).toBe(JSON.stringify({ code: "test-code", revision: 3 }));
+    expect(request.body.get("__householdEncryption")).toBeNull();
     expect(request.body.get("search")).toBe("dinner");
     expect(harness.push).toHaveBeenCalledWith("/records?search=opaque", { scroll: false });
     expect(harness.replace).not.toHaveBeenCalled();

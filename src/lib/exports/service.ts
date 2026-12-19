@@ -1,22 +1,20 @@
 import { constants, type Stats } from "node:fs";
-import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { Prisma } from "@prisma/client";
 import type { HouseholdSession } from "@/lib/auth/household-context";
 import { resolveCompletedImportBatchInTx } from "@/lib/imports/history";
 import { authorizeLedgerReadScope } from "@/lib/ledgers/server";
 import { authorizeMemberReadScope } from "@/lib/records/member-filter";
-import { matchesRecordFilter, resolveSearchCategoryIds, toPrismaTransactionType } from "@/lib/records/filter";
+import { resolveSearchCategoryIds, toPrismaTransactionType } from "@/lib/records/filter";
 import { db } from "@/lib/db";
 import { acquireResourceLease, assertResourceLease, releaseResourceLease, ResourceBusyError, ResourceExpiredError } from "@/lib/resources/admission";
 import { RecordExportError, type RecordExportInput } from "./input";
 import { createRecordExportFile, RECORD_EXPORT_TTL_MS } from "./temp-file";
 import { writeRecordExportWorkbook, type RecordExportRow } from "./workbook";
-import { isEncryptedRequest } from "@/lib/encryption/request-context";
-import { decryptExportFile, ENCRYPTED_EXPORT_OVERHEAD } from "./encrypted-file";
 
 type ExportSession = HouseholdSession & { id: string; appSessionId: string };
 const BATCH_SIZE = 500;
+const CHUNK_SIZE = 128 * 1024;
 const GENERATION_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 110_000;
 
@@ -46,9 +44,7 @@ export async function generateRecordExport(session: ExportSession, input: Record
     await authorizeLedgerReadScope(tx, session, input.ledgerId);
     await authorizeMemberReadScope(tx, session.householdId, input.actorMemberId);
     if (input.filters?.importDraftId) {
-      const batch = await resolveCompletedImportBatchInTx(tx, input.filters.importDraftId, session.householdId, {
-        loadFingerprints: false,
-      });
+      const batch = await resolveCompletedImportBatchInTx(tx, input.filters.importDraftId, session.householdId);
       if (!batch) throw new RecordExportError("invalid_input");
     }
     return acquireResourceLease(tx, session, "export");
@@ -66,9 +62,6 @@ export async function generateRecordExport(session: ExportSession, input: Record
   let disposal: Promise<void> | undefined;
   let claimed = false;
   let reading: Promise<unknown> = Promise.resolve();
-  const encrypted = isEncryptedRequest();
-  const fileKey = randomBytes(32);
-  let openedBytes: Buffer | undefined;
   const abortDownload = () => { void dispose().catch(() => undefined); };
 
   function checkSignal() {
@@ -82,9 +75,7 @@ export async function generateRecordExport(session: ExportSession, input: Record
       await authorizeLedgerReadScope(tx, session, input.ledgerId);
       await authorizeMemberReadScope(tx, session.householdId, input.actorMemberId);
       if (input.filters?.importDraftId) {
-        const batch = await resolveCompletedImportBatchInTx(tx, input.filters.importDraftId, session.householdId, {
-          loadFingerprints: false,
-        });
+        const batch = await resolveCompletedImportBatchInTx(tx, input.filters.importDraftId, session.householdId);
         if (!batch) throw new RecordExportError("invalid_input");
       }
       await assertResourceLease(tx, lease);
@@ -101,7 +92,6 @@ export async function generateRecordExport(session: ExportSession, input: Record
       await reading.catch(() => undefined);
       await handle?.close();
       handle = undefined;
-      openedBytes?.fill(0); openedBytes = undefined; fileKey.fill(0);
       // Keep the resource occupied if private cleanup fails; its lease still expires.
       await temporary?.dispose();
       await releaseResourceLease(lease);
@@ -123,9 +113,7 @@ export async function generateRecordExport(session: ExportSession, input: Record
     const result = await db.$transaction(async (tx) => {
       const filters = input.filters;
       const importBatch = filters?.importDraftId
-        ? await resolveCompletedImportBatchInTx(tx, filters.importDraftId, session.householdId, {
-            loadFingerprints: encrypted,
-          })
+        ? await resolveCompletedImportBatchInTx(tx, filters.importDraftId, session.householdId)
         : null;
       if (filters?.importDraftId && !importBatch) {
         throw new RecordExportError("invalid_input");
@@ -137,7 +125,7 @@ export async function generateRecordExport(session: ExportSession, input: Record
             input.locale,
           )
         : undefined;
-      const unencryptedSearchWhere: Prisma.TransactionWhereInput = !encrypted && filters?.search
+      const searchWhere: Prisma.TransactionWhereInput = filters?.search
         ? {
             OR: [
               { note: { contains: filters.search, mode: "insensitive" } },
@@ -146,7 +134,7 @@ export async function generateRecordExport(session: ExportSession, input: Record
             ],
           }
         : {};
-      const unencryptedDetailWhere: Prisma.TransactionWhereInput = !encrypted && filters
+      const detailWhere: Prisma.TransactionWhereInput = filters
         ? {
             ...(filters.type ? { type: toPrismaTransactionType(filters.type) } : {}),
             ...(filters.categoryId ? { categoryId: filters.categoryId } : {}),
@@ -161,20 +149,19 @@ export async function generateRecordExport(session: ExportSession, input: Record
                         },
                 }
               : {}),
-            ...unencryptedSearchWhere,
+            ...searchWhere,
           }
         : {};
 
       const exportSelect = {
         id: true, amountFen: true, occurredAt: true, note: true, type: true, source: true, categoryId: true,
-        ...(encrypted && importBatch ? { sourceFingerprint: true } : {}),
         ledger: { select: { name: true, archivedAt: true } },
         category: { select: { name: true } },
         actorMember: { select: { memberName: true, leftAt: true, user: { select: { status: true } } } },
         createdByMember: { select: { memberName: true, leftAt: true, user: { select: { status: true } } } },
       } satisfies Prisma.TransactionSelect;
 
-      async function fetchUnencryptedBatchIds(cursor: string | undefined): Promise<string[]> {
+      async function fetchBatchIds(cursor: string | undefined): Promise<string[]> {
         const batch = importBatch!;
         const conditions: Prisma.Sql[] = [
           Prisma.sql`t.household_id = ${session.householdId}`,
@@ -233,8 +220,8 @@ export async function generateRecordExport(session: ExportSession, input: Record
           if (generationSignal.aborted) throw new RecordExportError(options.signal?.aborted ? "cancelled" : "timeout");
           await recheck();
           let batch;
-          if (!encrypted && importBatch) {
-            const ids = await fetchUnencryptedBatchIds(cursor);
+          if (importBatch) {
+            const ids = await fetchBatchIds(cursor);
             if (ids.length === 0) break;
             batch = await tx.transaction.findMany({
               where: { id: { in: ids } },
@@ -244,60 +231,45 @@ export async function generateRecordExport(session: ExportSession, input: Record
           } else {
             batch = await tx.transaction.findMany({
               where: {
-                householdId: session.householdId, deletedAt: null,
+                householdId: session.householdId,
+                deletedAt: null,
                 ...(input.ledgerId ? { ledgerId: input.ledgerId } : {}),
                 ...(input.actorMemberId ? { actorMemberId: input.actorMemberId } : {}),
-                ...(!encrypted ? { occurredAt: { gte: input.range.from, lte: input.range.to } } : {}),
-                ...unencryptedDetailWhere,
+                occurredAt: { gte: input.range.from, lte: input.range.to },
+                ...detailWhere,
                 ...(cursor ? { id: { gt: cursor } } : {}),
               },
-              orderBy: { id: "asc" }, take: BATCH_SIZE,
+              orderBy: { id: "asc" },
+              take: BATCH_SIZE,
               select: exportSelect,
             });
           }
           for (const row of batch) {
-            if (encrypted) {
-              const matched = matchesRecordFilter(
-                {
-                  type: row.type,
-                  categoryId: row.categoryId,
-                  amountFen: row.amountFen,
-                  occurredAt: row.occurredAt,
-                  note: row.note,
-                  actorMemberName: row.actorMember.memberName,
-                  source: row.source,
-                  sourceFingerprint: "sourceFingerprint" in row ? (row.sourceFingerprint as string | null) : undefined,
-                },
-                {
-                  rangeBounds: input.range,
-                  type: filters?.type,
-                  categoryId: filters?.categoryId,
-                  amountFilter: filters?.amountFilter,
-                  search: filters?.search,
-                  searchCategoryIds,
-                  ...(importBatch ? { importBatch } : {}),
-                },
-              );
-              if (!matched) continue;
-            }
             yield {
-            ledgerName: row.ledger.name, ledgerArchived: row.ledger.archivedAt !== null,
-            actorMemberName: row.actorMember.memberName, actorMemberInactive: row.actorMember.leftAt !== null || row.actorMember.user.status !== "ACTIVE",
-            createdByMemberName: row.createdByMember.memberName, createdByMemberInactive: row.createdByMember.leftAt !== null || row.createdByMember.user.status !== "ACTIVE",
-            type: row.type, categoryName: row.category.name, amountFen: row.amountFen,
-            occurredAt: row.occurredAt, note: row.note, source: row.source,
+              ledgerName: row.ledger.name,
+              ledgerArchived: row.ledger.archivedAt !== null,
+              actorMemberName: row.actorMember.memberName,
+              actorMemberInactive: row.actorMember.leftAt !== null || row.actorMember.user.status !== "ACTIVE",
+              createdByMemberName: row.createdByMember.memberName,
+              createdByMemberInactive: row.createdByMember.leftAt !== null || row.createdByMember.user.status !== "ACTIVE",
+              type: row.type,
+              categoryName: row.category.name,
+              amountFen: row.amountFen,
+              occurredAt: row.occurredAt,
+              note: row.note,
+              source: row.source,
             };
           }
           if (batch.length < BATCH_SIZE) break;
           cursor = batch[batch.length - 1]!.id;
         }
       }
-      return writeRecordExportWorkbook(filename, rows(), input.locale, { signal: generationSignal, encryptionKey: fileKey });
+      return writeRecordExportWorkbook(filename, rows(), input.locale, { signal: generationSignal });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 5_000, timeout: GENERATION_TIMEOUT_MS + 5_000 });
     await recheck();
     await temporary.check();
     const generatedStat = await fs.lstat(filename);
-    if (!generatedStat.isFile() || generatedStat.isSymbolicLink() || generatedStat.size !== result.byteLength + ENCRYPTED_EXPORT_OVERHEAD) throw new RecordExportError("unavailable");
+    if (!generatedStat.isFile() || generatedStat.isSymbolicLink() || generatedStat.size !== result.byteLength) throw new RecordExportError("unavailable");
     expiryTimer = setTimeout(() => { void dispose().catch(() => undefined); }, Math.max(1, RECORD_EXPORT_TTL_MS - (Date.now() - startedAt)));
     expiryTimer.unref?.();
     signal.addEventListener("abort", abortDownload, { once: true });
@@ -315,20 +287,23 @@ export async function generateRecordExport(session: ExportSession, input: Record
           await temporary!.check();
           handle = await fs.open(/* turbopackIgnore: true */ filename, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
           if (!sameFile(generatedStat, await handle.stat())) throw new RecordExportError("unavailable");
-          openedBytes = decryptExportFile(await handle.readFile(), fileKey);
-          if (openedBytes.length !== result.byteLength) throw new RecordExportError("unavailable");
           downloadTimer = setTimeout(() => { void dispose().catch(() => undefined); }, DOWNLOAD_TIMEOUT_MS);
           downloadTimer.unref?.();
           let offset = 0;
           const body = new ReadableStream<Uint8Array>({
             async pull(controller) {
-              let bytes: Buffer | undefined;
+              let bytes: Uint8Array | undefined;
               try {
                 reading = (async () => {
                   await recheck();
-                  if (!handle || !openedBytes) throw new RecordExportError("timeout");
-                  const length = Math.min(128 * 1024, result.byteLength - offset);
-                  bytes = Buffer.from(openedBytes.subarray(offset, offset + length)); offset += length;
+                  if (!handle) throw new RecordExportError("timeout");
+                  const remaining = result.byteLength - offset;
+                  if (remaining <= 0) return;
+                  const chunk = Buffer.allocUnsafe(Math.min(CHUNK_SIZE, remaining));
+                  const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
+                  if (bytesRead <= 0) throw new RecordExportError("unavailable");
+                  bytes = chunk.subarray(0, bytesRead);
+                  offset += bytesRead;
                 })();
                 await reading;
                 if (offset >= result.byteLength) await dispose();

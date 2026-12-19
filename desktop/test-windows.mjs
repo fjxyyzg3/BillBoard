@@ -45,10 +45,10 @@ assert(/^com\.billboard\.desktop\.validation\.[a-z0-9]+$/.test(appId)
   && productName === `BillBoard Validation ${appId.split(".").at(-1)}`, "The fixture cannot use the production product identity or shortcuts");
 const firstVersion = "0.0.1";
 const secondVersion = "0.0.2";
-let pendingUuid = randomUUID();
+let persistenceMarker = randomUUID();
 const running = new Set();
 let launchCount = 0;
-const evidence = { appId, productName, mode: lifecycleOnly ? "installer-lifecycle-only" : baselineOption ? "navigation-baseline" : bridgeOnly ? "bridge-only" : "full", checks: [], limitations: ["Real microphone and camera hardware are not verified by this synthetic fixture."] };
+const evidence = { appId, productName, mode: lifecycleOnly ? "installer-lifecycle-only" : baselineOption ? "navigation-baseline" : bridgeOnly ? "bridge-only" : "full", checks: [], limitations: ["Real microphone hardware is not verified by this synthetic fixture."] };
 const evidencePath = join(work, lifecycleOnly ? `evidence-lifecycle-${suffix}.json` : "evidence.json");
 if (lifecycleOnly) evidence.limitations.push("Signed updater protocol behavior is verified separately by the latest bridge-only run; this phase reuses the original public key without its private key.");
 protectDesktopPrivatePath(work, { directory: true });
@@ -102,6 +102,7 @@ const signing = generateKeyPairSync("ed25519");
 const publicKey = priorRuntime?.publicKey ?? signing.publicKey.export({ type: "spki", format: "pem" }).toString();
 const tls = makeCertificate();
 const fixturePage = readFileSync(join(root, "desktop/tests/fixtures/windows-page.html"));
+const syntheticExportBytes = Buffer.from("PK\x03\x04billboard-validation-xlsx-fixture");
 const syntheticBytes = Buffer.alloc(512 * 1024, 0x51);
 syntheticBytes.write("MZ synthetic validation payload - never execute");
 const distribution = { mode: "valid", slow: false, nextSession: false, artifact: syntheticBytes, artifactPath: null,
@@ -123,7 +124,7 @@ const server = createServer({ key: readFileSync(tls.key), cert: readFileSync(tls
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Referrer-Policy", "no-referrer");
-  response.setHeader("Permissions-Policy", "microphone=(self), camera=(self), geolocation=()");
+  response.setHeader("Permissions-Policy", "microphone=(self), camera=(), geolocation=()");
   const path = request.url;
   if (path === "/fixture/login" || path === "/fixture/login-next") {
     distribution.nextSession = path.endsWith("-next");
@@ -138,10 +139,10 @@ const server = createServer({ key: readFileSync(tls.key), cert: readFileSync(tls
   if (path === "/iframe") {
     response.setHeader("Content-Type", "text/html; charset=utf-8"); response.end("<!doctype html><p>Isolated iframe boundary</p>"); return;
   }
-  if (path === "/fixture/export.json") {
-    response.setHeader("Content-Type", "application/json");
-    response.setHeader("Content-Disposition", 'attachment; filename="billboard-validation.json"');
-    response.end('{"synthetic":true,"kind":"saved-fixture"}'); return;
+  if (path === "/fixture/export.xlsx") {
+    response.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    response.setHeader("Content-Disposition", 'attachment; filename="billboard-validation.xlsx"');
+    response.end(syntheticExportBytes); return;
   }
   const expectedCookie = `__Secure-authjs.session-token=${distribution.nextSession ? "synthetic-session-two" : "synthetic-session-one"}`;
   if (request.headers.cookie !== expectedCookie || distribution.mode === "revoked") {
@@ -263,9 +264,9 @@ async function stop(application) {
   assert.equal(child.exitCode, 0, "The synthetic client did not exit normally");
 }
 
-async function assertMaterials(application) {
-  const value = await site(application, () => window.fixture.readMaterials());
-  assert.deepEqual(value, { uuid: pendingUuid, nonExportable: true, plaintextMatches: true });
+async function assertPersistence(application) {
+  const value = await site(application, () => window.fixture.readPersistence());
+  assert.deepEqual(value, { marker: persistenceMarker, persisted: true });
 }
 
 async function assertNavigationBoundary(application) {
@@ -377,7 +378,7 @@ async function assertNavigationAndDownloadRecovery(application) {
     });
   }
 
-  const savePath = ownedPath(join(work, "saved-fixture.json"));
+  const savePath = ownedPath(join(work, "saved-fixture.xlsx"));
   await application.evaluate(({ session }, path) => {
     globalThis.billboardValidationDownload = null;
     session.fromPartition("persist:billboard").once("will-download", (_event, item) => {
@@ -386,12 +387,12 @@ async function assertNavigationAndDownloadRecovery(application) {
     });
   }, savePath);
   await site(application, () => {
-    location.assign(new URL("/fixture/export.json", location.origin).href);
+    location.assign(new URL("/fixture/export.xlsx", location.origin).href);
     return true;
   });
   const saved = await waitFor(() => application.evaluate(() => globalThis.billboardValidationDownload), "Native file download did not complete");
   assert.equal(saved.state, "completed"); assert.equal(saved.path, savePath);
-  assert.deepEqual(JSON.parse(readFileSync(savePath, "utf8")), { synthetic: true, kind: "saved-fixture" });
+  assert.deepEqual(readFileSync(savePath), syntheticExportBytes);
   await site(application, () => { window.fixture.state = null; window.fixture.post("status"); });
   await waitFor(() => site(application, () => Boolean(window.fixture?.state)), "The bridge was stranded after a normal file download");
   record("a native file download saves exact content and does not strand the current document bridge", { savePathSelection: "fixed synthetic path; operating-system save dialog not exercised" });
@@ -428,7 +429,7 @@ async function bridgeChecks() {
     attachedPageCount: application.context().pages().length });
   const devices = await site(application, async () => {
     const devices = await navigator.mediaDevices.enumerateDevices();
-    return { audioInputs: devices.filter(device => device.kind === "audioinput").length, videoInputs: devices.filter(device => device.kind === "videoinput").length };
+    return { audioInputs: devices.filter(device => device.kind === "audioinput").length };
   });
   record("real Chromium input-device inventory", devices);
   if (!devices.audioInputs) evidence.limitations.push("Chromium enumerated zero audioinput devices; real microphone recording cannot be verified on this host.");
@@ -437,13 +438,13 @@ async function bridgeChecks() {
 
   await site(application, () => window.fixture.login());
   await waitFor(async () => application.evaluate(async ({ session }, origin) => (await session.fromPartition("persist:billboard").cookies.get({ url: origin })).some(cookie => cookie.name === "__Secure-authjs.session-token"), origin), "Synthetic cookie was not stored");
-  await site(application, uuid => window.fixture.seedMaterials(uuid), pendingUuid);
-  await assertMaterials(application);
+  await site(application, marker => window.fixture.seedPersistence(marker), persistenceMarker);
+  await assertPersistence(application);
   await stop(application);
   application = await launch(electronExecutable, stageOne);
   assert.equal(distribution.sessions.at(-1), true, "The initial request after restart did not restore the original HttpOnly cookie");
-  await assertMaterials(application);
-  record("normal restart preserves the HttpOnly cookie, non-exportable IndexedDB key and original pending UUID");
+  await assertPersistence(application);
+  record("normal restart preserves the HttpOnly cookie and persistent localStorage state");
 
   distribution.mode = "tampered";
   await command(application, "check");
@@ -554,12 +555,12 @@ async function installerChecks() {
   let actual = await metadata(application);
   assert.equal(actual.version, firstVersion); assert.equal(actual.packaged, true);
   if (lifecycleOnly) {
-    const retained = await site(application, () => window.fixture.readMaterials());
-    assert(retained?.nonExportable && retained.plaintextMatches && typeof retained.uuid === "string", "The reused fixture has no retained synthetic materials");
-    pendingUuid = retained.uuid;
+    const retained = await site(application, () => window.fixture.readPersistence());
+    assert(retained?.persisted === true && typeof retained.marker === "string", "The reused fixture has no retained persistent state");
+    persistenceMarker = retained.marker;
     assert.equal(distribution.sessions.at(-1), true, "The reused fixture did not retain its original Cookie");
   }
-  await assertMaterials(application);
+  await assertPersistence(application);
   record("NSIS installs the actual packaged first version with desktop, Start menu and uninstall entries", { actualVersion: actual.version, profile: actual.profile });
 
   const pid = actual.pid;
@@ -579,12 +580,12 @@ async function installerChecks() {
   assert.equal(actual.version, secondVersion); assert.equal(actual.packaged, true);
   assert.equal((await site(application, () => window.fixture.state)).installedVersion, secondVersion);
   assert.equal(distribution.sessions.at(-1), true);
-  await assertMaterials(application);
+  await assertPersistence(application);
   if (!lifecycleOnly) {
     distribution.artifactPath = secondInstaller;
     await command(application, "check"); await waitState(application, "idle");
   }
-  record("real NSIS coverage upgrade restores the original Cookie, CryptoKey and UUID and reports the installed second version", { actualVersion: actual.version, profile: actual.profile });
+  record("real NSIS coverage upgrade restores the original Cookie and persistent localStorage state and reports the installed second version", { actualVersion: actual.version, profile: actual.profile });
   await stop(application);
 
   const uninstaller = ownedPath(join(installDirectory, `Uninstall ${productName}.exe`));
@@ -596,10 +597,10 @@ async function installerChecks() {
   result = await runInstaller(secondInstaller, ["/S", "/currentuser", `/D=${installDirectory}`]);
   assert.equal(result.code, 0);
   application = await launch(executable);
-  await assertMaterials(application);
+  await assertPersistence(application);
   assert.equal(distribution.sessions.at(-1), true);
   assert.equal((await metadata(application)).version, secondVersion);
-  record("ordinary uninstall removes only the fixture installation and retains materials for reinstall");
+  record("ordinary uninstall removes only the fixture installation and retains persistent profile state for reinstall");
   await stop(application);
   result = await runInstaller(uninstaller, ["/S", "/currentuser", `_?=${installDirectory}`]);
   assert.equal(result.code, 0);

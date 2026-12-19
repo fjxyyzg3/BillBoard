@@ -1,8 +1,5 @@
 "use server";
 
-import { extractEncryption, withHouseholdEncryption } from "@/lib/encryption/request";
-import { EncryptionRequestError, type EncryptionInput } from "@/lib/encryption/types";
-
 import { AppEventType, type ImportRowDecision } from "@prisma/client";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
@@ -82,125 +79,73 @@ function readImportSource(formData: FormData): ImportSource | null {
 }
 
 export async function uploadImportDraft(formData: FormData) {
-  let started = false;
+  const source = readImportSource(formData);
+
+  if (!source) {
+    redirect("/records/import?error=missing-source");
+  }
+
+  const file = formData.get("file");
+  let isCmbZip = false;
+
+  if (source === ALIPAY_SOURCE) {
+    if (!isFileWithExtension(file, ".csv")) {
+      redirect("/records/import?error=unsupported-alipay-file");
+    }
+  } else if (source === CMB_SOURCE) {
+    const isCmbPdf = isFileWithExtension(file, ".pdf");
+    isCmbZip = isFileWithExtension(file, ".zip");
+    if (!isCmbPdf && !isCmbZip) {
+      redirect("/records/import?error=unsupported-cmb-file");
+    }
+  } else if (!isFileWithExtension(file, ".xlsx")) {
+    redirect("/records/import?error=unsupported-file");
+  }
+
+  if (!(file instanceof File)) {
+    redirect("/records/import?error=upload-failed");
+  }
+
+  if (source === CMB_SOURCE && isCmbZip && !String(formData.get("zipPassword") ?? "")) {
+    redirect("/records/import?error=missing-cmb-zip-password");
+  }
+
+  if (file.size > MAX_IMPORT_FILE_BYTES) {
+    redirect("/records/import?error=file-too-large");
+  }
+
   try {
-    return await withHouseholdEncryption(extractEncryption(formData), async () => {
-      started = true;
-      const source = readImportSource(formData);
+    const sessionUser = await requireAppSession();
+    const context = parseEntryContextFormValue(formData.get("context"));
+    if (!context) redirect("/records/import?error=missing-context");
+    const input = {
+      buffer: Buffer.from(await file.arrayBuffer()),
+      context,
+      fileName: file.name,
+      sessionUser,
+    };
+    const draft =
+      source === CMB_SOURCE
+        ? await createCmbImportDraft({
+          ...input,
+          ...(isCmbZip ? { password: String(formData.get("zipPassword") ?? "") } : {}),
+        })
+        : source === ALIPAY_SOURCE
+          ? await createAlipayImportDraft(input)
+          : source === WECHAT_PAY_SOURCE
+            ? await createWechatPayImportDraft(input)
+            : await createSuiShouJiImportDraft(input);
 
-      if (!source) {
-        redirect("/records/import?error=missing-source");
-      }
+    await recordAppEvent({
+      eventType: AppEventType.IMPORT_DRAFT_UPLOADED,
+      householdId: sessionUser.householdId,
+      memberId: sessionUser.memberId,
+      metadata: { source },
+      summary: "上传导入草稿",
+    }).catch(() => undefined);
 
-      const file = formData.get("file");
-      let isCmbZip = false;
-
-      if (source === ALIPAY_SOURCE) {
-        if (!isFileWithExtension(file, ".csv")) {
-          redirect("/records/import?error=unsupported-alipay-file");
-        }
-      } else if (source === CMB_SOURCE) {
-        const isCmbPdf = isFileWithExtension(file, ".pdf");
-        isCmbZip = isFileWithExtension(file, ".zip");
-        if (!isCmbPdf && !isCmbZip) {
-          redirect("/records/import?error=unsupported-cmb-file");
-        }
-      } else if (!isFileWithExtension(file, ".xlsx")) {
-        redirect("/records/import?error=unsupported-file");
-      }
-
-      if (!(file instanceof File)) {
-        redirect("/records/import?error=upload-failed");
-      }
-
-      if (source === CMB_SOURCE && isCmbZip && !String(formData.get("zipPassword") ?? "")) {
-        redirect("/records/import?error=missing-cmb-zip-password");
-      }
-
-      if (file.size > MAX_IMPORT_FILE_BYTES) {
-        redirect("/records/import?error=file-too-large");
-      }
-
-      try {
-        const sessionUser = await requireAppSession();
-        const context = parseEntryContextFormValue(formData.get("context"));
-        if (!context) redirect("/records/import?error=missing-context");
-        const input = {
-          buffer: Buffer.from(await file.arrayBuffer()),
-          context,
-          fileName: file.name,
-          sessionUser,
-        };
-        const draft =
-          source === CMB_SOURCE
-            ? await createCmbImportDraft({
-              ...input,
-              ...(isCmbZip ? { password: String(formData.get("zipPassword") ?? "") } : {}),
-            })
-            : source === ALIPAY_SOURCE
-              ? await createAlipayImportDraft(input)
-              : source === WECHAT_PAY_SOURCE
-                ? await createWechatPayImportDraft(input)
-                : await createSuiShouJiImportDraft(input);
-
-        await recordAppEvent({
-          eventType: AppEventType.IMPORT_DRAFT_UPLOADED,
-          householdId: sessionUser.householdId,
-          memberId: sessionUser.memberId,
-          metadata: { source },
-          summary: "上传导入草稿",
-        }).catch(() => undefined);
-
-        redirectToDraft(draft.id);
-      } catch (error) {
-        if (isRedirectError(error)) {
-          throw error;
-        }
-
-        if (error instanceof Error && error.message === "Unauthorized") {
-          redirect("/login");
-        }
-
-        if (error instanceof ResourceBusyError) redirect(`/records/import?error=${XLSX_BUSY}`);
-        if (error instanceof ResourceExpiredError) redirect(`/records/import?error=${XLSX_TIMEOUT}`);
-
-        if (error instanceof Error && error.message === unrecognizedSuiShouJiWorkbookMessage) {
-          redirect("/records/import?error=unrecognized-file");
-        }
-
-        if (error instanceof Error && error.message === unrecognizedWechatPayWorkbookMessage) {
-          redirect("/records/import?error=unrecognized-wechat-pay-file");
-        }
-
-        if (error instanceof Error && error.message === unrecognizedAlipayCsvMessage) {
-          redirect("/records/import?error=unrecognized-alipay-file");
-        }
-
-        if (error instanceof Error && error.message === unrecognizedCmbPdfMessage) {
-          redirect("/records/import?error=unrecognized-cmb-file");
-        }
-
-        if (error instanceof Error && error.message === CMB_ZIP_PASSWORD_REQUIRED_MESSAGE) {
-          redirect("/records/import?error=missing-cmb-zip-password");
-        }
-
-        if (error instanceof Error && error.message === CMB_ZIP_UNREADABLE_MESSAGE) {
-          redirect("/records/import?error=unreadable-cmb-zip-file");
-        }
-
-        if (error instanceof Error && error.message === IMPORT_FILE_TOO_LARGE_MESSAGE) {
-          redirect("/records/import?error=file-too-large");
-        }
-
-        if (error instanceof Error && [XLSX_BUSY, XLSX_RESOURCE_LIMIT, XLSX_TIMEOUT, XLSX_UNREADABLE].includes(error.message)) {
-          redirect(`/records/import?error=${error.message}`);
-        }
-
-        redirect("/records/import?error=upload-failed");
-      }
-    });
+    redirectToDraft(draft.id);
   } catch (error) {
-    if (started) throw error;
     if (isRedirectError(error)) {
       throw error;
     }
@@ -249,137 +194,90 @@ export async function uploadImportDraft(formData: FormData) {
 }
 
 export async function savePaymentOwnerMember(formData: FormData) {
-  let started = false;
-  try {
-    return await withHouseholdEncryption(extractEncryption(formData), async () => {
-      started = true;
-      const draftId = readDraftId(formData);
-      const ownerMemberId = String(formData.get("ownerMemberId") ?? "").trim();
+  const draftId = readDraftId(formData);
+  const ownerMemberId = String(formData.get("ownerMemberId") ?? "").trim();
 
-      if (!ownerMemberId) {
-        redirectToDraft(draftId, formData);
-      }
-
-      const sessionUser = await requireAppSession();
-
-      await savePaymentImportDraftOwnerMember(draftId, ownerMemberId, sessionUser);
-
-      redirectToDraft(draftId, formData);
-    });
-  } catch (error) {
-    if (started) throw error;
-    if (error instanceof EncryptionRequestError) redirectToDraft(readDraftId(formData), formData);
-    throw error;
+  if (!ownerMemberId) {
+    redirectToDraft(draftId, formData);
   }
+
+  const sessionUser = await requireAppSession();
+
+  await savePaymentImportDraftOwnerMember(draftId, ownerMemberId, sessionUser);
+
+  redirectToDraft(draftId, formData);
 }
 
 export async function saveImportMappingChanges(
   draftId: string,
-  mappings: ImportDraftMappingInput[], encryption?: EncryptionInput
+  mappings: ImportDraftMappingInput[],
 ) {
-  let started = false;
   try {
-    return await withHouseholdEncryption(encryption, async () => {
-      started = true;
-      try {
-        const sessionUser = await requireAppSession();
-        if (
-          typeof draftId !== "string" || !draftId.trim() ||
-          !Array.isArray(mappings) || mappings.some((mapping) =>
-            !mapping || typeof mapping.mappingKey !== "string" || !mapping.mappingKey.trim() ||
-            (mapping.categoryId !== null &&
-              (typeof mapping.categoryId !== "string" || !mapping.categoryId.trim())),
-          )
-        ) {
-          return { success: false as const, error: "IMPORT_MAPPING_SAVE_FAILED" as const };
-        }
+    const sessionUser = await requireAppSession();
+    if (
+      typeof draftId !== "string" || !draftId.trim() ||
+      !Array.isArray(mappings) || mappings.some((mapping) =>
+        !mapping || typeof mapping.mappingKey !== "string" || !mapping.mappingKey.trim() ||
+        (mapping.categoryId !== null &&
+          (typeof mapping.categoryId !== "string" || !mapping.categoryId.trim())),
+      )
+    ) {
+      return { success: false as const, error: "IMPORT_MAPPING_SAVE_FAILED" as const };
+    }
 
-        if (mappings.length > 0) {
-          await saveImportDraftMappings(draftId, mappings, sessionUser);
-        }
-        return { success: true as const };
-      } catch {
-        return { success: false as const, error: "IMPORT_MAPPING_SAVE_FAILED" as const };
-      }
-    });
-  } catch (error) {
-    if (started) throw error;
+    if (mappings.length > 0) {
+      await saveImportDraftMappings(draftId, mappings, sessionUser);
+    }
+    return { success: true as const };
+  } catch {
     return { success: false as const, error: "IMPORT_MAPPING_SAVE_FAILED" as const };
   }
 }
 
 export async function saveImportMemberMappings(formData: FormData) {
-  let started = false;
-  try {
-    return await withHouseholdEncryption(extractEncryption(formData), async () => {
-      started = true;
-      const draftId = readDraftId(formData);
-      const sessionUser = await requireAppSession();
-      const mappings = Array.from(formData.entries()).flatMap(([key, value]) => {
-        if (!key.startsWith("memberMapping:") || typeof value !== "string" || !value) {
-          return [];
-        }
+  const draftId = readDraftId(formData);
+  const sessionUser = await requireAppSession();
+  const mappings = Array.from(formData.entries()).flatMap(([key, value]) => {
+    if (!key.startsWith("memberMapping:") || typeof value !== "string" || !value) {
+      return [];
+    }
 
-        return [
-          {
-            externalName: key.slice("memberMapping:".length),
-            memberId: value,
-          },
-        ];
-      });
+    return [
+      {
+        externalName: key.slice("memberMapping:".length),
+        memberId: value,
+      },
+    ];
+  });
 
-      if (mappings.length > 0) {
-        await saveImportDraftMemberMappings(draftId, mappings, sessionUser);
-      }
-
-      redirectToDraft(draftId, formData);
-    });
-  } catch (error) {
-    if (started) throw error;
-    if (error instanceof EncryptionRequestError) redirectToDraft(readDraftId(formData), formData);
-    throw error;
+  if (mappings.length > 0) {
+    await saveImportDraftMemberMappings(draftId, mappings, sessionUser);
   }
+
+  redirectToDraft(draftId, formData);
 }
 
 export async function saveImportReviewDecisions(
   draftId: string,
-  decisions: Array<{ rowId: string; decision: ImportRowDecision }>, encryption?: EncryptionInput
+  decisions: Array<{ rowId: string; decision: ImportRowDecision }>,
 ) {
-  let started = false;
   try {
-    return await withHouseholdEncryption(encryption, async () => {
-      started = true;
-      try {
-        const sessionUser = await requireAppSession();
-        await setImportDraftRowDecisions(draftId, decisions, sessionUser);
-        return { success: true as const };
-      } catch {
-        return { success: false as const };
-      }
-    });
-  } catch (error) {
-    if (started) throw error;
+    const sessionUser = await requireAppSession();
+    await setImportDraftRowDecisions(draftId, decisions, sessionUser);
+    return { success: true as const };
+  } catch {
     return { success: false as const };
   }
 }
 
-export async function getImportCandidateDetail(draftId: string, rowId: string, candidateId: string, encryption?: EncryptionInput) {
-  let started = false;
+export async function getImportCandidateDetail(draftId: string, rowId: string, candidateId: string) {
   try {
-    return await withHouseholdEncryption(encryption, async () => {
-      started = true;
-      try {
-        const sessionUser = await requireAppSession();
-        const record = await getImportDuplicateCandidate(draftId, rowId, candidateId, sessionUser);
-        return record
-          ? { success: true as const, record: { ...record, occurredAt: record.occurredAt.toISOString() } }
-          : { success: false as const };
-      } catch {
-        return { success: false as const };
-      }
-    }, { readOnly: true });
-  } catch (error) {
-    if (started) throw error;
+    const sessionUser = await requireAppSession();
+    const record = await getImportDuplicateCandidate(draftId, rowId, candidateId, sessionUser);
+    return record
+      ? { success: true as const, record: { ...record, occurredAt: record.occurredAt.toISOString() } }
+      : { success: false as const };
+  } catch {
     return { success: false as const };
   }
 }
@@ -401,21 +299,11 @@ async function confirmDraftAndRecordEvent(draftId: string) {
   return result;
 }
 
-export async function confirmImportReviewDraft(draftId: string, encryption?: EncryptionInput) {
-  let started = false;
+export async function confirmImportReviewDraft(draftId: string) {
   try {
-    return await withHouseholdEncryption(encryption, async () => {
-      started = true;
-      try {
-        const result = await confirmDraftAndRecordEvent(draftId);
-        return { success: true as const, requiresReview: result.requiresReview };
-      } catch (error) {
-        if (error instanceof ResourceBusyError) return { success: false as const, error: "BUSY" as const };
-        return { success: false as const };
-      }
-    });
+    const result = await confirmDraftAndRecordEvent(draftId);
+    return { success: true as const, requiresReview: result.requiresReview };
   } catch (error) {
-    if (started) throw error;
     if (error instanceof ResourceBusyError) return { success: false as const, error: "BUSY" as const };
     return { success: false as const };
   }

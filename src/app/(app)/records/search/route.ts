@@ -10,9 +10,7 @@ import { parseRecordAmountFilter } from "@/lib/records/amount-filter";
 import { normalizeRecordSearch } from "@/lib/records/filter";
 import { db } from "@/lib/db";
 import { authorizeMemberReadScope, parseMemberFilter } from "@/lib/records/member-filter";
-import { extractEncryption, withHouseholdEncryption } from "@/lib/encryption/request";
-import { EncryptionRequestError } from "@/lib/encryption/types";
-import { readEncryptionBody } from "@/lib/encryption/body";
+import { BoundedBodyError, readBoundedBody } from "@/lib/http/bounded-body";
 
 function getRecordsPath(requestUrl: URL) {
   return requestUrl.pathname.replace(/\/search\/?$/, "") || "/records";
@@ -155,21 +153,20 @@ async function searchRecords(request: Request, formData: FormData) {
   return redirectTo(target);
 }
 
+const boundedBodyStatuses = {
+  TOO_LARGE: 413,
+  TIMEOUT: 408,
+  INVALID: 400,
+} as const;
+
 export async function POST(request: Request) {
   try {
-    const body = await readEncryptionBody(request, 16 * 1024);
+    const body = await readBoundedBody(request, 16 * 1024);
     const form = await new Response(new Uint8Array(body), { headers: { "Content-Type": request.headers.get("content-type") ?? "" } }).formData();
-    const input = extractEncryption(form);
-    if (input) {
-      const origin = request.headers.get("origin"), url = new URL(request.url);
-      const host = request.headers.get("host") ?? url.host;
-      const protocol = request.headers.get("x-forwarded-proto") ?? url.protocol.slice(0, -1);
-      if (!origin || origin !== `${protocol}://${host}` || (protocol !== "https" && !["127.0.0.1", "localhost"].includes(new URL(origin).hostname))) return new NextResponse(null, { status: 403 });
-    }
-    return await withHouseholdEncryption(input, () => searchRecords(request, form), { readOnly: true });
+    return await searchRecords(request, form);
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") return redirectTo(new URL("/login", request.url));
-    if (error instanceof EncryptionRequestError) return Response.json({ error: error.code }, { status: 423, headers: { "Cache-Control": "no-store" } });
+    if (error instanceof BoundedBodyError) return new NextResponse(null, { status: boundedBodyStatuses[error.code] });
     throw error;
   }
 }

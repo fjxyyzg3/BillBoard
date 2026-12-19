@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "./fixtures";
 import { getMessages } from "../../src/lib/i18n";
 
-const features = ["security", "entry", "import", "reports"] as const;
+const features = ["entry", "import", "reports"] as const;
 const chinese = getMessages("zh-CN").help.showcase;
 const english = getMessages("en-US").help.showcase;
 
@@ -43,7 +43,7 @@ async function setDocumentHidden(page: Page, hidden: boolean) {
   }, hidden);
 }
 
-test("the public help page introduces its four feature demonstrations on a bilingual mobile layout", async ({ page }) => {
+test("the public help page introduces its three feature demonstrations on a bilingual mobile layout", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await openHelp(page);
   for (const feature of features) {
@@ -61,7 +61,7 @@ test("the public help page introduces its four feature demonstrations on a bilin
 
   await page.getByRole("button", { name: "切换语言", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
-  await expect(page.locator("#features").getByRole("button", { name: english.replay, exact: true })).toHaveCount(4);
+  await expect(page.locator("#features").getByRole("button", { name: english.replay, exact: true })).toHaveCount(3);
   await expect(page.locator("#feature-import").getByRole("heading", { level: 2, name: english.import.title, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Download Windows EXE", exact: true })).toHaveAttribute("href", "/api/downloads/windows");
   await expect(page.getByRole("navigation", { name: "Guide contents" })).toBeVisible();
@@ -122,14 +122,14 @@ test("a visible demonstration advances and supports pause, resume and replay", a
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.clock.install();
   await openHelp(page);
-  const { section, stage } = demonstration(page, "security");
+  const { section, stage } = demonstration(page, "entry");
   await stage.scrollIntoViewIfNeeded();
   await expect(stage).toHaveAttribute("data-demo-playing", "true");
   await section.getByRole("button", { name: chinese.replay, exact: true }).click();
   await expect(stage).toHaveAttribute("data-demo-step", "0");
   await page.clock.runFor(3400);
   await expect(stage).toHaveAttribute("data-demo-step", "1");
-  await expect(stage.getByText("已开启", { exact: true })).toBeVisible();
+  await expect(stage.getByText(chinese.entry.processing, { exact: true })).toBeVisible();
 
   await section.getByRole("button", { name: chinese.pause, exact: true }).click();
   await expect(section.getByRole("button", { name: chinese.resume, exact: true })).toBeEnabled();
@@ -144,7 +144,7 @@ test("a visible demonstration advances and supports pause, resume and replay", a
   await expect(stage).toHaveAttribute("data-demo-step", "0");
   await expect(stage).toHaveAttribute("data-demo-playing", "true");
   await finishDemonstration(page, stage);
-  await expect(stage.getByText("已解锁，可以查看", { exact: true })).toBeVisible();
+  await expect(stage.getByText(chinese.entry.saved, { exact: true })).toBeVisible();
   await expect(section.getByRole("button", { name: chinese.complete, exact: true })).toBeDisabled();
   await expect(section.getByRole("button", { name: chinese.replay, exact: true })).toBeEnabled();
 });
@@ -189,7 +189,6 @@ test("reduced motion shows the complete static demonstrations with playback disa
   await page.clock.install();
   await openHelp(page);
   const completedLabels = {
-    security: "已解锁，可以查看",
     entry: "三笔记录已入账",
     import: "两笔记录已入账",
     reports: "18 日 · 2 笔支出",

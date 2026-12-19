@@ -46,7 +46,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const phases = new Set(["preparing", "analyzing", "waiting", "summarizing", "saving"]);
 const errorCodes = new Set<BillAnalysisErrorCode>([
   "INVALID", "CONSENT_REQUIRED", "BUSY", "TOO_LARGE", "NO_DATA", "NOT_ACCEPTED", "CONFLICT",
-  "UNAUTHORIZED", "ENCRYPTION_CHANGED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "INVALID_RESPONSE", "UNAVAILABLE",
+  "UNAUTHORIZED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "INVALID_RESPONSE", "UNAVAILABLE",
 ]);
 const initial: BillAnalysisClientSnapshot = {
   ready: false, storageAvailable: true, pending: null, phase: null,

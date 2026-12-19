@@ -1,7 +1,5 @@
 "use client";
 
-import { appendEncryption } from "@/lib/encryption/client";
-
 import { House, ListFilter, LoaderCircle, Search, Tags, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
@@ -338,7 +336,7 @@ export function RecordsFilterBar({
     try {
       const response = await fetch(form.action, {
         method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal,
-        body: appendEncryption(new FormData(form)),
+        body: new FormData(form),
       });
       if (!response.ok) throw new Error("FILTER_UNAVAILABLE");
       const destination = new URL(response.url);

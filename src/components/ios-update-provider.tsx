@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BottomSheet } from "@/components/bottom-sheet";
-import { useOptionalEncryption } from "@/components/encryption-provider";
 import { IosUpdateContext } from "@/components/ios-update-controls";
 import { useLedgerSelection } from "@/components/ledger-provider";
 import { useNaturalLanguageEntry, useVoiceAccountingQueue } from "@/components/natural-language-provider";
@@ -41,7 +40,6 @@ export function IosUpdateProvider({ children, locale }: { children: ReactNode; l
   const { controller } = useNaturalLanguageEntry();
   const { queue } = useVoiceAccountingQueue();
   const ledger = useLedgerSelection();
-  const encryption = useOptionalEncryption();
   const pathname = usePathname();
   const [installed, setInstalled] = useState<Build | null>(null);
   const [latest, setLatest] = useState<Build | null>(null);
@@ -49,8 +47,7 @@ export function IosUpdateProvider({ children, locale }: { children: ReactNode; l
   const [status, setStatus] = useState<Status>("idle");
   if (openPath !== null && openPath !== pathname) setOpenPath(null);
   const operation = useRef<AbortController | null>(null);
-  const pageBusy = Boolean(ledger.pending || (encryption && (!encryption.ready || encryption.status.operation
-    || encryption.status.mode === "ENABLING" || encryption.status.mode === "DISABLING")));
+  const pageBusy = Boolean(ledger.pending);
   const latestPageBusy = useRef(pageBusy);
 
   useLayoutEffect(() => { latestPageBusy.current = pageBusy; }, [pageBusy]);

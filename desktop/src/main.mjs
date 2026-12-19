@@ -163,18 +163,15 @@ async function start() {
   const granted = new Set();
   profile.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
     if (contents !== remote.webContents || !details.isMainFrame || !isTrustedUrl(details.requestingUrl ?? requestingOrigin, config.origin)) return false;
-    if (permission === "clipboard-sanitized-write") return true;
-    return permission === "media" && ["audio", "video"].includes(details.mediaType) && granted.has(details.mediaType);
+    return permission === "media" && details.mediaType === "audio" && granted.has("audio");
   });
   profile.setPermissionRequestHandler(async (contents, permission, callback, details) => {
     if (contents !== remote.webContents || !window.isFocused() || !allowedPermission(permission, details, config.origin)) { callback(false); return; }
-    if (permission === "clipboard-sanitized-write") { callback(true); return; }
-    const types = details.mediaTypes;
-    if (types.every(type => granted.has(type))) { callback(true); return; }
-    const result = await dialog.showMessageBox(window, { type: "question", title: labels().permissions, message: types.includes("video") ? labels().camera : labels().microphone,
+    if (granted.has("audio")) { callback(true); return; }
+    const result = await dialog.showMessageBox(window, { type: "question", title: labels().permissions, message: labels().microphone,
       buttons: [labels().deny, labels().allow], defaultId: 0, cancelId: 0, noLink: true });
     const allowed = result.response === 1 && isTrustedUrl(remote.webContents.getURL(), config.origin);
-    if (allowed) types.forEach(type => granted.add(type));
+    if (allowed) granted.add("audio");
     callback(allowed);
   });
   profile.setDisplayMediaRequestHandler((_request, callback) => callback({}));

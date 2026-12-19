@@ -4,9 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useOptionalEncryption } from "@/components/encryption-provider";
 import { useOptionalLedgerSelection } from "@/components/ledger-provider";
-import { getEncryptionInput } from "@/lib/encryption/client";
 import { getLedgerDisplayName, getMessages, type Locale } from "@/lib/i18n";
 import type { LedgerIdentity } from "@/lib/ledgers/selection";
 import { BillAnalysisController, type BillAnalysisClientSnapshot } from "@/lib/reports/bill-analysis-controller";
@@ -26,7 +24,7 @@ const emptySnapshot = () => empty;
 const emptyApplicationSnapshot = () => emptyReconciliationApplication;
 
 function serializeReportRequest(body: Record<string, unknown>) {
-  return JSON.stringify({ ...body, encryption: getEncryptionInput() });
+  return JSON.stringify(body);
 }
 
 function reportRequestByteLength(body: Record<string, unknown>) {
@@ -53,12 +51,17 @@ export function warnBeforeLosingReconciliationDrafts(application: Reconciliation
   event.returnValue = "";
 }
 
-export function BillAnalysisProvider({ children, identity, locale }: { children: ReactNode; identity: LedgerIdentity; locale: Locale }) {
+export function BillAnalysisProvider({
+  children,
+  identity,
+  locale,
+}: {
+  children: ReactNode;
+  identity: LedgerIdentity & { accountId: string };
+  locale: Locale;
+}) {
   const [feedbackContainer, setFeedbackContainer] = useState<HTMLDivElement | null>(null);
-  const encryption = useOptionalEncryption();
-  const identityKey = `${encryption?.identity.accountId ?? ""}:${identity.householdId}:${identity.memberId}`;
-  const ready = !encryption || (encryption.ready && (encryption.status.mode === "UNENCRYPTED" || Boolean(encryption.code)));
-  const revision = encryption?.status.revision;
+  const identityKey = `${identity.accountId}:${identity.householdId}:${identity.memberId}`;
   const controller = useMemo(() => new BillAnalysisController({
     identity: identityKey,
     uuid: () => window.crypto.randomUUID(),
@@ -76,11 +79,10 @@ export function BillAnalysisProvider({ children, identity, locale }: { children:
 
   useEffect(() => {
     controller.setLocale(locale);
-    if (ready && controller.getSnapshot().ready) void controller.discover();
-  }, [controller, locale, ready]);
+    if (controller.getSnapshot().ready) void controller.discover();
+  }, [controller, locale]);
 
   useEffect(() => {
-    if (!ready) return;
     let stopped = false;
     let observing = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -116,10 +118,9 @@ export function BillAnalysisProvider({ children, identity, locale }: { children:
       window.removeEventListener("pageshow", pageshow);
       controller.dispose(true);
     };
-  }, [controller, ready, revision]);
+  }, [controller]);
 
   useEffect(() => {
-    if (!ready) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
@@ -148,7 +149,7 @@ export function BillAnalysisProvider({ children, identity, locale }: { children:
       window.removeEventListener("focus", focus);
       application.dispose(true);
     };
-  }, [application, ready, revision]);
+  }, [application]);
 
   return <Context.Provider value={controller}><ApplicationContext.Provider value={application}><FeedbackSlotContext.Provider value={setFeedbackContainer}>{children}<BillAnalysisFeedback controller={controller} locale={locale} container={feedbackContainer} /><ReconciliationApplicationFeedback controller={application} scanController={controller} locale={locale} container={feedbackContainer} /></FeedbackSlotContext.Provider></ApplicationContext.Provider></Context.Provider>;
 }

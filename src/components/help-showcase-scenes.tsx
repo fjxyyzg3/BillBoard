@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, ChevronRight, FileSpreadsheet, KeyRound, LockKeyhole, Mic, ShieldCheck, TextCursorInput } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, FileSpreadsheet, Mic, TextCursorInput } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import { getMessages, type Locale } from "@/lib/i18n";
 import styles from "@/components/help-showcase.module.css";
@@ -28,56 +28,6 @@ const waveformHeights = [14, 22, 36, 25, 49, 64, 38, 71, 51, 82, 58, 94, 66, 42,
 
 function money(amountFen: number, locale: Locale) {
   return new Intl.NumberFormat(locale, { style: "currency", currency: "CNY", currencyDisplay: "narrowSymbol", minimumFractionDigits: 2 }).format(amountFen / 100);
-}
-
-export function HelpSecurityScene({ step, locale }: SceneProps) {
-  const labels = getMessages(locale).help.showcase.security;
-  const encrypted = step > 0;
-  const locked = step === 1 || step === 2;
-
-  return <div className={styles.securityScene} data-ui="household-security">
-    <div className={styles.sceneTopline}>
-      <span className={styles.sceneBrand}>{getMessages(locale).app.brand}</span>
-      <span>{labels.family}</span>
-    </div>
-    <div className={styles.securityGrid}>
-      <div className={styles.membersPanel}>
-        <p className={styles.panelTitle}>{labels.members}</p>
-        <div className={styles.memberRows}>
-          {[{ name: labels.memberOne, role: labels.owner }, { name: labels.memberTwo, role: labels.member }].map((person, index) => <div className={styles.memberRow} key={person.name}>
-            <span aria-hidden="true" className={`${styles.avatar} ${index === 0 ? styles.avatarOwner : styles.avatarMember}`}>{person.name.slice(0, 1)}</span>
-            <div><span className={styles.memberName}>{person.name}</span><span className={styles.smallLabel}>{person.role}</span></div>
-            <Check aria-hidden="true" className={styles.memberCheck} size={18} />
-          </div>)}
-        </div>
-        <p className={styles.accessNote}><ShieldCheck aria-hidden="true" size={17} />{labels.access}</p>
-        <div className={styles.accessBoundary}>
-          <LockKeyhole aria-hidden="true" size={18} />
-          <div><p>{labels.separate}</p><span className={styles.smallLabel}>{labels.separateDetail}</span></div>
-        </div>
-        <p className={styles.boundaryCaption}>{labels.privacy}</p>
-      </div>
-      <div className={styles.vaultPanel}>
-        <div className={styles.settingRow}>
-          <div><p className={styles.panelTitle}>{labels.settings}</p><p className={styles.smallLabel}>{labels.optional}</p></div>
-          <div className={styles.settingState}><span>{encrypted ? labels.enabled : labels.disabled}</span><span aria-hidden="true" className={styles.switch} data-on={encrypted}><span /></span></div>
-        </div>
-        <p className={styles.backupNote} data-ready={encrypted}>{encrypted ? <Check aria-hidden="true" size={15} /> : <KeyRound aria-hidden="true" size={15} />}{encrypted ? labels.verified : labels.beforeEnable}</p>
-        <div className={styles.codePanel} data-active={step >= 2}>
-          <span className={styles.smallLabel}>{labels.code}</span>
-          <div className={styles.codeField}><KeyRound aria-hidden="true" size={18} /><span className={step >= 2 ? styles.codeValue : styles.codePlaceholder}>{step >= 2 ? labels.maskedCode : labels.codePlaceholder}</span><Check aria-hidden="true" className={styles.codeCheck} data-visible={step === 3} size={18} /></div>
-        </div>
-        <div className={styles.secureRecord} data-locked={locked}>
-          <div className={styles.recordHeading}><span>{labels.ledger}</span><span className={styles.smallLabel}>{labels.example}</span></div>
-          <div className={styles.protectedRow}>
-            <div><p>{locked ? labels.encrypted : labels.lunch}</p><span className={styles.smallLabel}>{locked ? labels.maskedCode : `${labels.dining} · ${labels.memberOne}`}</span></div>
-            <strong className={styles.recordAmount}>{locked ? <LockKeyhole aria-hidden="true" size={22} /> : money(sampleEntries[0].amountFen, locale)}</strong>
-          </div>
-          <p className={styles.unlockStatus} data-unlocked={step === 3}>{step === 3 ? <Check aria-hidden="true" size={16} /> : <LockKeyhole aria-hidden="true" size={16} />}{step === 0 ? labels.access : step === 1 ? labels.locked : step === 2 ? labels.unlocking : labels.unlocked}</p>
-        </div>
-      </div>
-    </div>
-  </div>;
 }
 
 export function HelpEntryScene({ step, locale }: SceneProps) {

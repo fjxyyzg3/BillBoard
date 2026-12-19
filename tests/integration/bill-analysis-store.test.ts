@@ -139,12 +139,11 @@ describe("bill analysis request and latest report persistence", () => {
     expect(duplicate).toMatchObject({ created: false, result: { status: "error", error: "CONFLICT" } });
   });
 
-  it("blocks a revoked session and mode changes before final persistence", async () => {
+  it("blocks a revoked session before final persistence", async () => {
     const session = await fixture();
     const prepared = await prepare(session);
-    await raw.householdEncryption.create({ data: { householdId: session.householdId, mode: "UNENCRYPTED", revision: 1 } });
-    await expect(prepared.store.completeBillAnalysisRequest(session, prepared.requestId, { body, metrics, evidence }, prepared.lease)).rejects.toMatchObject({ code: "ENCRYPTION_CHANGED" });
     await raw.appSession.update({ where: { id: session.appSessionId }, data: { revokedAt: new Date() } });
+    await expect(prepared.store.completeBillAnalysisRequest(session, prepared.requestId, { body, metrics, evidence }, prepared.lease)).rejects.toThrow("Unauthorized");
     await expect(prepared.store.queryBillAnalysisRequest(session, prepared.requestId)).rejects.toThrow("Unauthorized");
   });
 
@@ -166,7 +165,7 @@ describe("bill analysis request and latest report persistence", () => {
     const left = await fixture();
     const right = await fixture();
     const report = await raw.billAnalysisReport.create({ data: { householdId: left.householdId, createdByMemberId: left.memberId } });
-    await expect(raw.billAnalysisRequest.create({ data: { householdId: right.householdId, createdByMemberId: right.memberId, originalAppSessionId: right.appSessionId, clientRequestId: randomUUID(), status: "FAILED", modeRevision: 0, configMode: "UNENCRYPTED", reportId: report.id } })).rejects.toMatchObject({ code: "P2003" });
+    await expect(raw.billAnalysisRequest.create({ data: { householdId: right.householdId, createdByMemberId: right.memberId, originalAppSessionId: right.appSessionId, clientRequestId: randomUUID(), status: "FAILED", reportId: report.id } })).rejects.toMatchObject({ code: "P2003" });
     await expect(raw.billAnalysisReport.create({ data: { householdId: left.householdId, createdByMemberId: right.memberId } })).rejects.toMatchObject({ code: "P2003" });
   });
 
@@ -261,7 +260,7 @@ describe("bill analysis request and latest report persistence", () => {
     const { progress: _progress, ...definition } = request.definition as Record<string, Prisma.InputJsonValue>;
     void _progress;
     await raw.billAnalysisRequest.update({ where: { id: request.id }, data: { definition } });
-    await raw.billAnalysisRequest.create({ data: { householdId: session.householdId, createdByMemberId: session.memberId, originalAppSessionId: session.appSessionId, clientRequestId: randomUUID(), status: "FAILED", errorCode: "UNAVAILABLE", modeRevision: 0, configMode: "UNENCRYPTED", definition: { scope: { ...scope, period: "2026-09" }, locale: "zh-CN" } } });
+    await raw.billAnalysisRequest.create({ data: { householdId: session.householdId, createdByMemberId: session.memberId, originalAppSessionId: session.appSessionId, clientRequestId: randomUUID(), status: "FAILED", errorCode: "UNAVAILABLE", definition: { scope: { ...scope, period: "2026-09" }, locale: "zh-CN" } } });
     const shared = await prepared.store.listBillAnalysisEntries(session);
     expect(shared.entries).toHaveLength(1);
     expect(shared.active?.task).toMatchObject({ phase: null, completedBatches: 0, totalBatches: 0 });
@@ -292,34 +291,6 @@ describe("bill analysis request and latest report persistence", () => {
     const refreshed = await prepared.store.listBillAnalysisEntries(session);
     expect(refreshed.entries[0]).toMatchObject({ id: prepared.admitted.reportId, task: { status: "error" } });
     expect(refreshed.active).toBeNull();
-  });
-
-  it("decrypts only the selected encrypted slots and their latest attempts", async () => {
-    const [{ db }, store, { createHouseholdCode, createKeyRing, sealKeyRing }, { runEncryptionContext }] = await Promise.all([
-      import("@/lib/db"), import("@/lib/reports/bill-analysis-store"), import("@/lib/encryption/crypto"), import("@/lib/encryption/request-context"),
-    ]);
-    const session = await fixture();
-    await raw.ledger.deleteMany({ where: { householdId: session.householdId } });
-    const code = createHouseholdCode(session.householdId);
-    const ring = createKeyRing(code);
-    await raw.householdEncryption.create({ data: { householdId: session.householdId, mode: "ENCRYPTED", revision: 1, generation: code.generation, keyVersion: 1, sealedKeyRing: await sealKeyRing(code, ring) } });
-    const tiedAt = new Date("2026-10-15T00:00:00.000Z");
-    const slots = Array.from({ length: 23 }, (_, index) => ({ id: `encrypted-slot-${String(index).padStart(2, "0")}-${randomUUID()}`, requestRowId: randomUUID(), scope: { ...scope, mode: "year" as const, period: String(2000 + index) } }));
-    await runEncryptionContext({ session: { ...session, role: "OWNER" }, mode: "ENCRYPTED", configMode: "ENCRYPTED", revision: 1, ring, expiresAt: Date.now() + 60_000, disposed: false, readOnly: false }, async () => {
-      await db.ledger.create({ data: { householdId: session.householdId, name: "Encrypted default", isDefault: true } });
-      await db.billAnalysisReport.createMany({ data: slots.map((slot) => ({ id: slot.id, householdId: session.householdId, createdByMemberId: session.memberId, definition: { scope: slot.scope }, updatedAt: tiedAt })) });
-      await db.billAnalysisRequest.createMany({ data: slots.map((slot, index) => ({ id: slot.requestRowId, householdId: session.householdId, createdByMemberId: session.memberId, originalAppSessionId: session.appSessionId, clientRequestId: randomUUID(), reportId: slot.id, status: index === 1 ? "RUNNING" as const : "FAILED" as const, errorCode: index === 1 ? null : "UNAVAILABLE", modeRevision: 1, configMode: "ENCRYPTED", deadlineAt: new Date(Date.now() + 480_000), definition: { scope: slot.scope, locale: "zh-CN", progress: { phase: "analyzing", completedBatches: 1, totalBatches: 2 } } })) });
-      await raw.billAnalysisReport.update({ where: { id: slots[1].id }, data: { activeRequestId: slots[1].requestRowId, updatedAt: tiedAt } });
-      await raw.billAnalysisReport.update({ where: { id: slots[0].id }, data: { encryptedPayload: "synthetic-unselected-corrupt-report", updatedAt: tiedAt } });
-      await raw.billAnalysisRequest.createMany({ data: Array.from({ length: 150 }, () => ({ householdId: session.householdId, createdByMemberId: session.memberId, originalAppSessionId: session.appSessionId, clientRequestId: randomUUID(), reportId: slots[22].id, status: "FAILED" as const, modeRevision: 1, configMode: "ENCRYPTED", encryptedPayload: "synthetic-unselected-corrupt-attempt", encryptionRevision: randomUUID(), createdAt: new Date("2020-01-01T00:00:00.000Z") })) });
-      const result = await store.listBillAnalysisEntries(session);
-      expect(result.entries.map((entry) => entry.id)).toEqual(slots.slice(3).map((slot) => slot.id).reverse());
-      expect(result.entries.every((entry) => entry.task?.phase === "analyzing" && entry.task.error === "UNAVAILABLE")).toBe(true);
-      expect(result.active).toMatchObject({ id: slots[1].id, task: { status: "processing", phase: "analyzing", completedBatches: 1, totalBatches: 2 } });
-      expect(result.cursor).toBeTypeOf("string");
-      expect(JSON.stringify(result)).not.toContain("encryptedPayload");
-    });
-    code.secret = "";
   });
 
   it("serializes a racing initial claim and no-receipt query on the same UUID", async () => {

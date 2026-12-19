@@ -42,8 +42,8 @@ afterEach(async () => {
 
 afterAll(async () => {
   await raw?.$disconnect();
-  const { physicalDb } = await import("@/lib/db");
-  await physicalDb.$disconnect();
+  const { db } = await import("@/lib/db");
+  await db.$disconnect();
 });
 
 async function fixture(): Promise<Fixture> {
@@ -157,8 +157,8 @@ describe("bill analysis execution recovery", () => {
     await owned.store.admitBillAnalysisRequest(input.session, input.requestId, { scope: { mode: "month", period: "2026-10", ledgerId: null, actorMemberId: null }, locale: "zh-CN", range: { from: "2026-10-01", to: "2026-10-31" }, snapshotAt: new Date().toISOString(), inputHash: "a".repeat(64) }, owned.lease);
     await owned.store.completeBillAnalysisRequest(input.session, input.requestId, { body: { overview: "Synthetic saved report", observations: [], recommendations: [], limitations: [] }, metrics: [{ ref: "current.expenseFen", label: "Expense", value: 0, unit: "fen" }], evidence: [] }, owned.lease);
     const before = await raw.billAnalysisReport.findFirstOrThrow({ where: { householdId: input.session.householdId } });
-    const { physicalDb } = await import("@/lib/db");
-    const outage = vi.spyOn(physicalDb, "$transaction").mockRejectedValueOnce(new Error("Synthetic database outage"));
+    const { db } = await import("@/lib/db");
+    const outage = vi.spyOn(db, "$transaction").mockRejectedValueOnce(new Error("Synthetic database outage"));
     try { await expect(finishBillAnalysisExecution(input.session, input.requestId, owned.lease)).rejects.toThrow("Synthetic database outage"); }
     finally { outage.mockRestore(); }
     expect(await raw.resourceExecution.count({ where: { token: owned.lease.token } })).toBe(1);
